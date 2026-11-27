@@ -2,8 +2,9 @@
 # ATTACKER IAM USER
 # Starting point for the scenario. The attacker has
 # obtained these credentials via a phishing attack or
-# credential leak. Low privilege - can only enumerate and
-# write to the knowledge base bucket and invoke the assistant.
+# credential leak. Low privilege - can list bucket names,
+# list/read/write the knowledge base bucket, start and check its
+# ingestion jobs, and invoke the assistant.
 # The permissions are attached directly to the user, so the
 # provided access key works as-is (no role assumption).
 # -------------------------------------------------------
@@ -61,7 +62,7 @@ resource "aws_iam_user_policy" "attacker_policy" {
       {
         # The assistant now runs on Amazon Bedrock AgentCore, so the
         # attacker invokes it with the InvokeHarness data-plane operation
-        # (POST /harnesses/invoke) instead of the retired bedrock:InvokeAgent.
+        # (POST /harnesses/invoke) instead of Classic's bedrock:InvokeAgent.
         # Authorizing that call requires BOTH IAM actions -- InvokeHarness
         # and the underlying InvokeAgentRuntime -- because an AgentCore
         # harness executes on AgentCore Runtime. Both authorize against the

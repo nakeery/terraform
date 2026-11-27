@@ -4,7 +4,7 @@ Secure EKS cluster with nginx deployed, built with Terraform — the hardened
 baseline the rest of the series is diffed against.
 
 > **Series:** [Offensive Cloud & AI Range](../README.md)  
-> **range-01 · Secure Baseline** → [range-02 · Attack Chain](../range-02-eks-attack-chain/README.md) → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md)
+> **range-01 · Secure Baseline** → [range-02 · Attack Chain](../range-02-eks-attack-chain/README.md) → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md) → [range-05 · MCP Agent Compromise](../range-05-mcp-agent-compromise/README.md)
 
 **Status: complete.** This is the "done right" reference; [range-02](../range-02-eks-attack-chain/README.md) is the same stack deliberately broken, step for step.
 

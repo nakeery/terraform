@@ -15,8 +15,8 @@
 # built mcp-server image (see ../mcp-server/Dockerfile); this stack does
 # NOT build or push that image itself - `terraform apply` provisions a
 # placeholder-image Container App, then you run the az acr build command
-# in this file's header comment to push the real image and the Container
-# App picks it up on next revision.
+# further down this file to push the real image, then re-apply with
+# var.mcp_server_image set so the Container App picks it up.
 # =======================================================
 
 resource "azurerm_container_registry" "main" {
@@ -62,7 +62,7 @@ resource "azurerm_container_app_environment" "main" {
   # azurerm 5.x requires logs_destination explicitly set to "log-analytics"
   # when log_analytics_workspace_id is provided - no longer inferred from
   # the workspace ID alone (a live-apply CustomizeDiff check, not caught by
-  # `terraform validate`, same pattern as storage.tf's severity_threshold
+  # `terraform validate`, same pattern as ai_foundry.tf's severity_threshold
   # finding - see NOTES.md).
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id

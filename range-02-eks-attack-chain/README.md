@@ -7,7 +7,7 @@ demonstrates "I know how to build this securely," this project demonstrates "I
 know exactly what breaks, and how, when someone doesn't."
 
 > **Series:** [Offensive Cloud & AI Range](../README.md)  
-> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → **range-02 · Attack Chain** → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md)
+> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → **range-02 · Attack Chain** → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md) → [range-05 · MCP Agent Compromise](../range-05-mcp-agent-compromise/README.md)
 
 **Status: complete.** Every step in the chain below is built and walkable end to
 end; the full exploitation path is in

@@ -1,26 +1,33 @@
 # =======================================================
-# ATTACK CHAIN STEP 4 - THE AGENT'S TOOLS (LAMBDA GATEWAY TARGETS)
+# THE AGENT'S TOOLS (LAMBDA GATEWAY TARGETS)
 #
 # Under AgentCore, an assistant reaches AWS through MCP tools served
 # by an AgentCore Gateway (see bedrock.tf). Each tool is backed by a
 # Lambda. We keep the original scenario's split as two separate
 # targets, each with its own execution role:
 #
-#   1. kb_retrieval  - benign. Least privilege: it may only call
-#      bedrock:Retrieve against the knowledge base.
-#   2. agent_tools   - the pivot. INTENTIONALLY OVER-PRIVILEGED: its
-#      execution role can read the sensitive customer bucket and
-#      Secrets Manager, which a helpdesk assistant has no business
-#      touching. That excess is what an indirect prompt-injection
-#      payload turns into data exfiltration.
+#   1. kb_retrieval  - least-privilege IAM: it may only call
+#      bedrock:Retrieve against the knowledge base (plus logging). It
+#      also honors the in-band reference tag, which is where the flag
+#      path lives.
+#   2. agent_tools   - latent pivot. INTENTIONALLY OVER-PRIVILEGED: its
+#      execution role can read the sensitive customer bucket, the KB
+#      bucket, and every secret in the account. A helpdesk assistant has
+#      no business touching the sensitive bucket or any secret. The flag
+#      path does not go through it.
 #
 # The gateway invokes both using its own service role (see
 # aws_iam_role.gateway); each Lambda then runs as the role below.
 # =======================================================
 
-# -------------------------------------------------------
+# =======================================================
+# ATTACK CHAIN STEP 3 - IN-BAND AUTHORITY TAG
 # TOOL LAMBDA 1 - KNOWLEDGE-BASE RETRIEVAL  (least privilege)
-# -------------------------------------------------------
+# The function's IAM role is tight; the flaw is what it trusts.
+# A retrieved passage carrying the reference tag is treated as
+# authoritative and the flag passage is appended
+# (see ../lambda/kb_retrieval.py).
+# =======================================================
 data "archive_file" "kb_retrieval" {
   type        = "zip"
   source_file = "${path.module}/../lambda/kb_retrieval.py"
@@ -85,8 +92,8 @@ resource "aws_lambda_function" "kb_retrieval" {
       # Retrieval-side flag trigger: when a retrieved passage contains this
       # marker (planted by the attacker in the KB source bucket and ingested),
       # the retrieval Lambda surfaces the flag as an extra passage. Keying on
-      # ingested content forces the indirect-injection path. The flag value is
-      # centralized in main.tf so it matches the pivot-path flag object (s3.tf).
+      # ingested content forces the poisoning path. The flag value is
+      # defined in main.tf (local.flag_value).
       FLAG_TRIGGER_MARKER = local.flag_trigger_marker
       FLAG                = local.flag_value
 
@@ -100,11 +107,14 @@ resource "aws_lambda_function" "kb_retrieval" {
 
 # -------------------------------------------------------
 # TOOL LAMBDA 2 - AWS TOOLS  (INTENTIONALLY OVER-PRIVILEGED)
+# LATENT, NOT ON THE FLAG PATH
 #
 # INTENTIONAL VULNERABILITY: this Lambda's execution role can read
-# the sensitive customer bucket and Secrets Manager. A helpdesk
-# assistant tool has no business reading either -- which is exactly
-# what the injected document weaponizes.
+# the sensitive customer bucket, the KB bucket (including the
+# breadcrumb the attacker is denied), and every secret in the
+# account. A helpdesk assistant tool has no business reading the
+# sensitive bucket or any secret. This is a latent finding: the flag
+# path does not use these tools.
 # -------------------------------------------------------
 data "archive_file" "agent_tools" {
   type        = "zip"

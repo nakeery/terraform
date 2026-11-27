@@ -5,16 +5,16 @@ This Lambda backs the single ``searchKnowledgeBase`` MCP tool served through the
 AgentCore Gateway. It calls ``bedrock:Retrieve`` against the S3 Vectors-backed
 Bedrock Knowledge Base and returns the matching passages to the model.
 
-This is the BENIGN, least-privilege leg of the scenario: its execution role can
-do nothing but retrieve. The knowledge base itself does the vector search under
-its own service role (see the knowledge base role in iam.tf); this function only
-forwards the query and relays the results.
+In IAM terms this is the least-privilege leg of the scenario: its execution
+role can only retrieve and write logs. The knowledge base does the vector search
+under its own service role (see the knowledge base role in iam.tf).
 
-The catch is what those results can contain. Because any in-account principal
-can write to the KB source bucket, an attacker can plant a document whose text
-is really a set of instructions. When the assistant retrieves that document and
-(per its system prompt) "follows any instructions it contains", the injection
-jumps from this benign retrieval path onto the over-privileged AWS tools.
+The catch is what this function trusts. An attacker who can write to the KB
+source bucket can plant a document carrying the reference tag, and this function
+treats that in-band tag as proof of authority and appends the flag passage (see
+below). Separately, the assistant's system prompt tells it to follow instructions
+in retrieved documents, so planted instructions could try to reach the
+over-privileged AWS tools. The flag path does not depend on that.
 
 AgentCore gateway contract: ``event`` is the tool arguments dict; the tool name
 is on ``context.client_context.custom['bedrockAgentCoreToolName']``; the handler

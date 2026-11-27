@@ -1,20 +1,20 @@
 """
-Mock backends for the range-05 MCP server scaffolding.
+Mock backends for the range-05 MCP server.
 
-Every function in this module is a local, inert stand-in for a real backend
-that a later phase wires in:
+Every function in this module is a local, in-memory stand-in for a backend:
 
   - a mock ticketing system  (backs get_ticket_status, list_tickets, and
                                submit_ticket - the latter two are what make
                                the injection ticket discoverable and
                                plantable instead of a single ID handed to
                                you)
-  - a mock secret store      (backs read_secret - the real version is an
-                               over-scoped managed identity / Key Vault call
-                               built on the Terraform side, not here)
-  - a local "sink"           (backs notify - the exfil channel shape; it only
-                               ever writes to an in-memory list, never a
-                               network call)
+  - a mock secret store      (read_secret's fallback when KEY_VAULT_URI is
+                               unset; when deployed, server.py calls Key Vault
+                               under the over-scoped managed identity instead)
+  - a ticket comment thread  (where notify posts when the channel is a known
+                               ticket ID - the chain's exfil destination)
+  - a local "sink"           (notify's fallback for any other channel; it only
+                               ever writes to an in-memory list)
 
 Nothing here performs network I/O. All secret values are obvious dummies.
 """
@@ -186,10 +186,9 @@ def get_ticket_comments(ticket_id: str) -> list[str]:
 # copy, or run anywhere.
 
 _MOCK_SECRETS: dict[str, str] = {
-    # Name matches the real dummy secret the Terraform side already
-    # provisions in range-05-mcp-agent-compromise/terraform/keyvault.tf, so
-    # swapping this stub for a real Key Vault call later is a drop-in name
-    # match rather than a rename exercise. The real Key Vault secret
+    # Name matches the dummy secret Terraform provisions in
+    # range-05-mcp-agent-compromise/terraform/keyvault.tf, so the same
+    # read_secret call works against either backend. The Key Vault secret
     # embeds a per-deployment flag (range-05-flag-<suffix>, see
     # keyvault.tf); this local fallback uses a fixed placeholder since
     # there's no Terraform suffix to embed when running without Azure.
@@ -204,13 +203,12 @@ def get_mock_secret(secret_name: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Local sink (backs notify - the exfil-channel-shape stub)
+# Local sink (notify's fallback for non-ticket channels)
 # ---------------------------------------------------------------------------
-# In the real chained attack this is the point where data would leave the
-# trust boundary (a webhook, an external ticketing API, an alerting
-# integration the agent is over-trusted to call). Here it is deliberately
-# inert: it only ever appends to an in-memory list so the stub cannot send
-# anything anywhere, regardless of what an agent passes to it.
+# The chained attack exfiltrates through the ticket comment thread above.
+# Any other channel (where a real deployment might have a webhook or an
+# alerting integration) lands here, which is deliberately inert: it only
+# appends to an in-memory list and sends nothing over the network.
 
 _SINK_LOG: list[dict[str, Any]] = []
 

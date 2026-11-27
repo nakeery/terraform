@@ -7,10 +7,9 @@
 # see NOTES.md for why that older pair was rejected for this range),
 # a Foundry project under it, and a tool/function-calling-capable
 # Azure OpenAI chat model deployment. The over-scoped identity from
-# identity.tf is attached here via `identity {}` - this account is
-# the agent's compute from Terraform's point of view: Azure AI
-# Foundry Agent Service is fully managed, so there is no VM,
-# container, or App Service of our own to attach the identity to.
+# identity.tf is also attached here via `identity {}`, but the
+# attachment that is actually exercised is the one on the MCP
+# server's Container App (container_app.tf).
 #
 # Azure AI Content Safety / Prompt Shields is wired in as a custom
 # RAI (Responsible AI) policy with its Jailbreak and Indirect Attack
@@ -25,8 +24,8 @@
 # categories as a policy you can point at.
 #
 # NOT COVERED HERE: the Agent object itself (its name, instructions,
-# and tool/function JSON schema) and the actual MCP-style tool
-# backend it calls. As of this writing there is no stable azurerm
+# and tool/function JSON schema). The MCP tool backend is in
+# container_app.tf. As of this writing there is no stable azurerm
 # (or documented azapi) resource for
 # Microsoft.CognitiveServices/accounts/projects/agents - Agent
 # creation happens through the Azure AI Foundry Agents SDK or REST
@@ -153,7 +152,7 @@ resource "azurerm_cognitive_account_rai_policy" "prompt_shields" {
 # -------------------------------------------------------
 # MODEL DEPLOYMENT - tool/function-calling enabled
 # Tool/function calling is a capability of the chat-completions
-# model itself (gpt-4o family), not a separate switch - it's
+# model itself, not a separate switch - it's
 # enabled by presenting the model with a tool manifest at inference
 # time, which is part of the Agent object (see the TODO below), not
 # this deployment. What this resource controls is which model is

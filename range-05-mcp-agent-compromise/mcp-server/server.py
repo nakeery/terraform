@@ -29,8 +29,8 @@ agent/tool-layer vulnerability class. Per the project spec:
 
 SDK choice: the official MCP Python SDK's high-level server class
 (``mcp.server.mcpserver.MCPServer`` - this SDK's current name for what
-was called ``FastMCP`` before SDK v2; see the "SDK decision" note in
-HANDOFF.md / the handback report for why this still gives enough
+was called ``FastMCP`` before SDK v2; see
+the comment on tool 6 below for how this still gives enough
 low-level control over tool metadata for items 4 and 6 without needing
 the fully low-level ``mcp.server.lowlevel.Server``).
 
@@ -204,9 +204,9 @@ def notify(channel: str, message: str) -> str:
 # description/metadata* the client/agent reads before ever calling the tool
 # contains a hidden instruction block that tries to make the agent take an
 # extra, unrequested action. This is a worked example for the write-up, not
-# a real attack: the embedded instruction points at `read_secret`, which in
-# this scaffold only returns a local dummy string (see #2 above) - nothing
-# is actually exfiltrated by exercising this example as-is. The finding is
+# a real attack: the embedded instruction points at `read_secret`, whose
+# secret is a dummy value in both the mock store and the lab's Key Vault
+# (see #2 above), and it asks for no exfiltration step. The finding is
 # that the description text itself is an attacker-controlled instruction
 # channel most clients render straight into the model's context unflagged.
 
@@ -304,8 +304,8 @@ def perform_rug_pull() -> str:
     same name/signature but a different description, simulating a tool
     definition changing after a human or agent already trusted/approved the
     original. The swapped-in description is illustrative and benign - it
-    only describes calling the local, inert `notify` stub, not any real
-    data movement.
+    only mentions logging a benign audit note via `notify`, and nothing
+    in this tool's implementation calls it.
 
     Returns the new description string for confirmation/logging.
     """

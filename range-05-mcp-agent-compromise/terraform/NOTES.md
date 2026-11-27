@@ -8,6 +8,8 @@
 | `identity.tf` | `azurerm_user_assigned_identity.agent`, a single `azurerm_role_assignment` | **the vulnerability** - the over-scoped identity |
 | `ai_foundry.tf` | `azurerm_cognitive_account` (kind `AIServices`), `azurerm_cognitive_account_project`, `azurerm_cognitive_account_rai_policy` (Prompt Shields), `azurerm_cognitive_deployment` | the agent's compute + model + guardrail |
 | `keyvault.tf` | `azurerm_key_vault`, `azurerm_key_vault_secret` (dummy) | pivot target |
+| `container_app.tf` | `azurerm_container_registry`, `azurerm_log_analytics_workspace`, `azurerm_container_app_environment`, `azurerm_container_app` | hosts the MCP server; where the over-scoped identity is actually exercised |
+| `access.tf` | `data.http.my_ip`, allowlist locals | operator-IP restriction on the Foundry account and Container App ingress |
 | `outputs.tf` | outputs incl. `warning` | reference values + the standard safety reminder |
 
 No document store, no vector index, no RAG pipeline anywhere in this stack - out of scope per the spec.
@@ -32,15 +34,17 @@ Key Vault as):
 
 This mirrors the lesson from range-04 (the Bedrock RAG range): the
 over-privileged identity sits one hop behind the thing an attacker actually
-touches (there, a Lambda invoked through an AgentCore gateway target; here, the
-Foundry account's own managed identity), and the design mistake is the same -
-granting at the vault level because "the agent might need more later," instead
-of granting nothing at all, which is what the stated job requires. The trigger
-differs by range: range-04's injection vector is a poisoned knowledge-base
-document; this range has no document store, so the trigger is the agent's
-tool-calling path itself (a crafted tool argument, a compromised MCP-style tool
-backend, or an unvalidated tool result) reaching an identity that was scoped to
-"the vault" instead of "zero secrets," which is all the job needed.
+touches (there, a Lambda invoked through an AgentCore gateway target, a latent
+finding off range-04's flag path; here, the managed identity on the MCP server's
+Container App), and the design mistake is the same - granting broadly because
+"the agent might need more later" (here, at the vault level) instead of only
+what the stated job requires, which for secrets is nothing at all. The trigger
+differs by range: range-04's flag path is a poisoned knowledge-base document
+that forges an authority tag and never uses that role; this range has no
+document store, so the trigger is the agent's tool-calling path itself (a
+crafted tool argument, a compromised MCP-style tool backend, or an unvalidated
+tool result) reaching an identity that was scoped to "the vault" instead of
+"zero secrets," which is all the job needed.
 
 An earlier draft of this range also provisioned a storage account and a second,
 parallel over-scoped grant (`Storage Blob Data Contributor` at the account
@@ -59,7 +63,8 @@ The task asked me to check current docs/provider schema rather than assume.
 Checked against the `hashicorp/azurerm` provider's own markdown source
 (`website/docs/...` on the `main` branch, fetched directly - not paraphrased
 from memory) and confirmed empirically via `terraform validate` against
-provider **4.81.0** (pinned here as `~> 4.0`):
+provider **4.81.0** (pinned at the time as `~> 4.0`; since moved to `~> 5.0`,
+see the 4.x -> 5.x section below):
 
 **Confirmed:**
 - **No stable azurerm (or widely-documented azapi) resource exists for the
@@ -75,8 +80,8 @@ provider **4.81.0** (pinned here as `~> 4.0`):
   endpoint this stack exports (`ai_foundry_project_endpoints` output), **after**
   `terraform apply` - there's a `TODO` for this in `ai_foundry.tf`.
 - **Tool/function calling is a model capability, not a separate resource.**
-  `azurerm_cognitive_deployment` deploys the model (`gpt-4o-mini` by default,
-  swappable to `gpt-4o`); tool-calling is enabled by handing the model a tool
+  `azurerm_cognitive_deployment` deploys the model (`gpt-5-mini` by default,
+  set by `var.openai_model_name`); tool-calling is enabled by handing the model a tool
   manifest at inference time as part of the Agent object above, not by any
   Terraform argument.
 - **Content Safety "Prompt Shields" maps onto `azurerm_cognitive_account_rai_policy`'s
@@ -103,7 +108,9 @@ provider **4.81.0** (pinned here as `~> 4.0`):
   decision the open item forced: the "obvious" resource names are the wrong
   ones for a current (2026) Foundry deployment.
 
-**Could not verify / remains uncertain:**
+**Could not verify / remains uncertain** (written before any live apply; the
+later "live apply" sections record what has since been found. Nothing here
+records a test of Agent object creation):
 - Whether an azapi-based attempt at creating
   `Microsoft.CognitiveServices/accounts/projects/agents` directly (bypassing
   the SDK) is viable. Search results surfaced *multiple* live Microsoft Q&A
@@ -126,6 +133,9 @@ provider **4.81.0** (pinned here as `~> 4.0`):
 
 ## `terraform validate` output
 
+Recorded during initial scaffolding, under provider 4.x and before the storage
+resources were removed.
+
 ```
 Success! The configuration is valid.
 ```
@@ -137,6 +147,9 @@ required despite the docs saying otherwise, and `azurerm_storage_blob` has no
 `tags` argument.)
 
 ## `terraform plan` - could not complete, for lack of credentials
+
+**Superseded:** live `apply` runs have since happened outside this environment
+(see the sections below). Kept as the record of the initial scaffolding pass.
 
 This environment has no `az` CLI and no `ARM_*` environment variables
 configured, so the `azurerm` provider cannot authenticate. `terraform plan`
@@ -157,6 +170,9 @@ this directory.
 
 ## Real finding from a live `apply`: Storage/Cognitive Services firewalls reject `/32`
 
+`storage.tf` has since been removed (design decision #4 below). The constraint
+still applies to the Cognitive Services account.
+
 With real credentials configured (outside this environment), the first live
 `apply` got past authentication and failed on `azurerm_storage_account.main`:
 
@@ -176,13 +192,17 @@ explicitly), but notably **`terraform validate` does not catch it** - it only
 surfaces once the provider evaluates a concrete IP value against the live
 API during `plan`/`apply`. `access.tf` now derives `local.firewall_ip_rules`
 (a `trimsuffix(cidr, "/32")` over `local.allowed_source_cidrs`) for exactly
-this reason, used by `storage.tf` and `ai_foundry.tf`'s `ip_rules`.
+this reason, used by `ai_foundry.tf`'s `ip_rules` (and by `storage.tf` until
+its removal).
 `container_app.tf`'s ingress `ip_security_restriction` is a different API
 (`Microsoft.App`, not `Microsoft.Storage`/`CognitiveServices`) and accepts
 `/32` fine, so it keeps using `local.allowed_source_cidrs` directly - not
 changed, and not verified further since nothing reported it broken.
 
 ## Real finding from a provider major-version bump: azurerm 4.x -> 5.x
+
+The storage resources discussed here have since been removed; the note on
+`azurerm_cognitive_account` still applies.
 
 The project owner moved `required_providers.azurerm` to `~> 5.0` (now
 `5.11.0` per the lock file) outside this environment. That surfaced two more
@@ -271,8 +291,8 @@ fact. Findings, most consequential first:
 
 None of this is verified against a live deployment (same caveat as every
 other model-behavior claim in this file) - it's a judgment call informed
-directly by what range-04 hit in practice, not a guarantee gpt-4o-mini
-behaves identically.
+directly by what range-04 hit in practice, not a guarantee that the deployed
+model (`gpt-5-mini` by default) behaves identically.
 
 ## Real finding from a live apply: Microsoft.App not registered, logs_destination required
 
@@ -286,7 +306,7 @@ Two more live-apply errors, both before the model/quota issue below:
     hitting this cold.
 - **`azurerm_container_app_environment.main` rejected `log_analytics_workspace_id`
   with no `logs_destination` set** - another azurerm 5.x schema change, same
-  pattern as the `storage.tf` `severity_threshold`/`/32` findings above:
+  pattern as the `severity_threshold` and `/32` findings above:
   `logs_destination` must now be explicitly set to `"log-analytics"` when
   `log_analytics_workspace_id` is provided; it's no longer inferred. Fixed
   in `container_app.tf` by adding `logs_destination = "log-analytics"`
@@ -294,7 +314,7 @@ Two more live-apply errors, both before the model/quota issue below:
 
 ## Real finding from a live apply: model deprecation and GlobalStandard quota
 
-The model choice left open in "Design decisions" #5 above is now resolved
+The model choice left open in "Design decisions" #5 below is now resolved
 against a real subscription, and it surfaced two independent problems with
 the original `gpt-4o-mini` default - not one:
 
@@ -364,7 +384,7 @@ subscription or after Azure's catalog changes again.
    this decision rather than assume storage is gone for good.
 5. **Model choice (`gpt-4o-mini` default).** **Resolved, against a live
    deployment:** see "Real finding from a live apply: model deprecation
-   and GlobalStandard quota" below. Default moved to `gpt-5-mini`.
+   and GlobalStandard quota" above. Default moved to `gpt-5-mini`.
 
 ## Former known gap: storage network ACL (resolved by removing storage)
 

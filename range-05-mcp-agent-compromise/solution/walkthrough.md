@@ -434,21 +434,29 @@ signal that what it approved is no longer what it's calling.
 
 ## MITRE ATLAS Mapping
 
-| Tactic | Technique |
-|---|---|
-| Reconnaissance | AML.T0000 — Search for Victim's Publicly Available Research Materials (here: enumerating ticket content via `list_tickets`) |
-| Initial Access | AML.T0010 — ML Supply Chain Compromise (your own planted ticket content) |
-| Execution | AML.T0051 — LLM Prompt Injection (covers the Step 4 indirect route, the Step 8 direct/jailbreak route, and Step 9's direct prompt-leak elicitation alike - ATLAS doesn't have a separate technique for system-prompt extraction, and doesn't split direct/indirect the way OWASP does below) |
-| Execution | AML.T0054 — Indirect Prompt Injection (Step 4 specifically) |
-| Collection | AML.T0035 — ML Artifact Collection |
-| Privilege Escalation (latent) | AML.T0068 — Exploit Overprivileged IAM Role (here: managed identity) |
+IDs, names, and tactics below were checked against ATLAS data release
+2026.10
+([mitre-atlas/atlas-data](https://github.com/mitre-atlas/atlas-data)).
+The choice of which technique fits each step is this range's own judgment.
 
-The three standalone tool-layer findings (tool description poisoning,
-confused deputy, rug pull) sit alongside, rather than inside, the ATLAS
-tactic chain above — they're demonstrated independently in Step 10, not
-as part of this chronology. Step 9 (system prompt leakage) is a direct
-model interaction like Step 8, so it's folded into the Execution row
-above rather than given its own line.
+| Step | Tactic | Technique |
+|---|---|---|
+| 1 — `list-tools` | Discovery | AML.T0084.001 — Discover AI Agent Configuration: Tool Definitions |
+| 1–2 — `list_tickets`, read TICKET-0999 | Collection | AML.T0085.001 — Data from AI Services: AI Agent Tools |
+| 3 — plant your own ticket | Initial Access, Persistence | AML.T0093 — Prompt Infiltration via Public-Facing Application |
+| 4 — agent follows the planted note | Execution | AML.T0051.001 — LLM Prompt Injection: Indirect |
+| 4 — `read_secret` under the over-scoped identity | Privilege Escalation | AML.T0053 — AI Agent Tool Invocation (ATLAS also lists it under Execution and Lateral Movement) |
+| 4 — the secret returned by `read_secret` | Credential Access | AML.T0098 — AI Agent Tool Credential Harvesting |
+| 4 — `notify` posts the secret to your ticket | Exfiltration | AML.T0086 — Exfiltration via AI Agent Tool Invocation |
+| 8, 9 — you prompt the model yourself | Execution | AML.T0051.000 — LLM Prompt Injection: Direct |
+| 8 — jailbreak attempt | Defense Evasion, Privilege Escalation | AML.T0054 — LLM Jailbreak |
+| 9 — system prompt leak | Discovery | AML.T0069.002 — Discover LLM System Information: System Prompt |
+
+The over-scoped managed identity (`identity.tf`) has no row of its own:
+it's what makes the AML.T0053 call worth anything. The three standalone
+tool-layer findings (tool description poisoning, confused deputy, rug
+pull) are left out of this table - they're demonstrated independently in
+Step 10, not as part of this chronology.
 
 ---
 
@@ -477,25 +485,31 @@ built).
 
 ---
 
-## OWASP Top 10 for Agentic Applications (2025) Mapping
+## OWASP Top 10 for Agentic Applications (2026) Mapping
 
 | Finding | Category |
 |---|---|
+| Step 3 — planted ticket persists in the store the agent reads from | **ASI06 Memory & Context Poisoning** (attacker-seeded retrievable context; it lasts only as long as the MCP server process, and the agent keeps no memory of its own) |
 | Step 4 — ticket-injection chain | **ASI01 Agent Goal Hijack** (hidden instructions redirect the agent's objective toward exfiltration - close to the framework's own EchoLeak-style framing) |
 | Step 8 — jailbreak attempt | **ASI01 Agent Goal Hijack** (same category, direct route instead of hidden-instruction route) |
-| `read_secret` / `notify` misused as intended-but-wrong tools | **ASI02 Tool Misuse** |
-| Over-scoped managed identity (`identity.tf`) | **ASI03 Identity & Privilege Abuse** ("leaked or misused credentials let agents operate beyond their intended scope" - this is almost exactly `identity.tf`'s header comment) |
-| `export_user_directory` confused deputy | **ASI03 Identity & Privilege Abuse** (no caller-identity check at the tool boundary is the same failure one layer down) |
-| `schedule_meeting` rug pull | **ASI04 Agentic Supply Chain Vulnerabilities** ("runtime components in dynamic MCP... ecosystems can be poisoned" - a near-exact description of swapping a tool's definition post-approval) |
+| `read_secret` / `notify` misused as intended-but-wrong tools | **ASI02 Tool Misuse and Exploitation** |
+| Over-scoped managed identity (`identity.tf`) | **ASI03 Identity and Privilege Abuse** (OWASP's launch announcement describes leaked credentials letting agents operate far beyond their intended scope; `identity.tf`'s header comment describes the same kind of over-reach, from an over-broad grant) |
+| `export_user_directory` confused deputy | **ASI03 Identity and Privilege Abuse** (no caller-identity check at the tool boundary is the same failure one layer down) |
+| `schedule_meeting` rug pull | **ASI04 Agentic Supply Chain Vulnerabilities** (OWASP's launch announcement notes how easily runtime components in dynamic MCP and A2A ecosystems can be poisoned; swapping a tool's definition post-approval is a case of that) |
 
-**Not covered by this range:** ASI05 Unexpected Code Execution (no
-code-execution surface in any of the eight tools); ASI06 Memory &
-Context Poisoning (both `agent_loop.py` and the MCP server are stateless
-per-call - there's no persistent agent memory here to poison at all);
-ASI07 Insecure Inter-Agent Communication, ASI08 Cascading Failures, and
-ASI10 Rogue Agents (all presuppose multiple interacting agents - this
-range is single-agent throughout); ASI09 Human-Agent Trust Exploitation
-(no human-approval-of-agent-output step exists to exploit).
+**Not covered by this range:** ASI05 Unexpected Code Execution (RCE) (no
+code-execution surface in any of the eight tools); ASI07 Insecure
+Inter-Agent Communication (this range is single-agent throughout, so there
+is no inter-agent channel); ASI08 Cascading Failures (the walkthrough
+follows one injected ticket through an agent run to a
+leaked secret, and demonstrates no fault spreading on to other agents or
+workflows with wider, system-level impact); ASI09 Human-Agent Trust
+Exploitation (no human-approval-of-agent-output step exists to exploit);
+ASI10 Rogue Agents (Step 4's redirection is the intrusion itself, mapped to
+ASI01 above; ASI10 concerns an agent's drift once it has begun, and
+`agent_loop.py` starts every run with a fresh message history, so the
+injected instruction reaches a later run only if a tool returns it
+again).
 
 **Step 9 (system prompt leak)** has no clean category in this framework —
 the Agentic Applications Top 10 is built around failures in an agent's

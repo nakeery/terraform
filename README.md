@@ -22,7 +22,7 @@ Azure).
 | 01 | [**EKS Secure Baseline**](range-01-eks-secure-baseline/README.md) | A correctly-hardened EKS cluster: private subnets, IRSA/OIDC, least-privilege IAM, control-plane audit logging. The control everything else is diffed against. | Infrastructure (secure) |
 | 02 | [**EKS Attack Chain**](range-02-eks-attack-chain/README.md) | The same cluster deliberately broken: internet-facing unauthenticated pod, `cluster-admin` binding, over-privileged node role, no audit trail. Chain mirrors the 2018 Tesla and 2019 Capital One breaches. | Infrastructure (offensive) |
 | 03 | [**IAM Privilege Escalation Range**](range-03-iam-privilege-escalation/README.md) | Three distinct AWS IAM privesc paths from a low-privilege foothold to full account access. Documented Rhino Security Labs techniques. IAM + S3 only, near-zero cost. | Identity |
-| 04 | [**Bedrock RAG Injection Range**](range-04-bedrock-rag-injection/README.md) | Indirect prompt injection against a Bedrock AgentCore RAG assistant: a poisoned knowledge-base document hijacks an over-permissioned agent into exfiltrating data it should never reach. Mapped to MITRE ATLAS. | AI / agentic |
+| 04 | [**Bedrock RAG Injection Range**](range-04-bedrock-rag-injection/README.md) | RAG data poisoning against a Bedrock AgentCore assistant: a planted knowledge-base document forges an in-band authority tag, and the assistant surfaces a flag the attacker couldn't otherwise get. An over-privileged tool role sits behind it as a latent finding. Mapped to MITRE ATLAS. | AI / agentic |
 | 05 | [**MCP Agent Compromise**](range-05-mcp-agent-compromise/README.md) | An over-scoped managed identity behind an Azure AI Foundry tool-calling agent, reached via tool-*output* injection (a poisoned support ticket) instead of a poisoned document - plus three standalone MCP tool-layer findings (description poisoning, confused deputy, rug pull). | AI / agentic |
 
 ## How the projects connect
@@ -33,15 +33,16 @@ Azure).
 - **03** moves up from infrastructure to the **identity** layer - no cluster at
   all, just IAM and S3 - showing that the account can be taken over through
   policy misconfiguration alone.
-- **04** is the first AI/agentic entry: an attack chain that reuses the same
-  IAM least-privilege lessons (an over-privileged Lambda execution role) as
-  the mechanism that turns a prompt-injection foothold into data
-  exfiltration.
+- **04** is the first AI/agentic entry: the attacker poisons the assistant's
+  knowledge base and abuses a retrieval layer that takes a document's own word
+  that it is authoritative. The IAM least-privilege lesson carries over as a
+  latent finding (an over-privileged Lambda execution role behind the
+  assistant's tools), off the flag path.
 - **05** moves the AI/agentic lesson to a different cloud (Azure) and a
   different trigger: instead of a poisoned RAG document, the injection rides
-  in through a tool's own *output* (a support ticket), and the blast radius
-  is an over-scoped managed identity sitting behind the agent's tool-calling
-  backend, not a Lambda execution role. It also adds three standalone
+  in through a tool's own *output* (a support ticket), and this time the
+  over-scoped identity is on the live attack path: a managed identity sitting
+  behind the agent's tool-calling backend. It also adds three standalone
   MCP tool-layer findings (description poisoning, confused deputy, rug pull)
   that don't depend on the ticket-injection chain at all.
 

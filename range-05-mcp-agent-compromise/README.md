@@ -11,26 +11,29 @@ drives the agent to misuse a legitimate-looking tool.
 This is the series' second AI/agentic entry, and it deliberately changes two
 things from [range-04](../range-04-bedrock-rag-injection/README.md) at once: a
 different cloud (Azure instead of AWS) and a different trigger. Range-04's
-injection rides in on a RAG document; this range has **no knowledge base and
-no document store at all** — the injected instruction arrives through a
-tool's own *output* (a support ticket's body), and the blast radius is an
-**over-scoped user-assigned managed identity** sitting behind the agent's MCP
-tool backend, the same class of least-privilege failure as range-04's
-over-privileged Lambda role, one layer further from the model.
+trigger is a planted RAG document that forges an authority tag; this range has
+**no knowledge base and no document store at all** — the injected instruction
+arrives through a tool's own *output* (a support ticket's body), and the blast
+radius is an **over-scoped user-assigned managed identity** sitting behind the
+agent's MCP tool backend, the same class of least-privilege failure as
+range-04's over-privileged Lambda role (a latent finding there), one layer
+further from the model.
 
-**Status: infrastructure and the primary chained attack are implemented and
-`terraform validate` clean; this has not been applied against a live Azure
-subscription in this environment** (no Azure credentials were available while
-building it — see [`terraform/NOTES.md`](terraform/NOTES.md) for exactly what
-was checked against the provider schema vs. what remains unverified). A
-handful of `TODO (yours to complete)` items are left deliberately unfinished —
-see [What's left](#whats-left-todo-yours-to-complete) below.
+**Status: infrastructure and the primary chained attack are implemented, and
+live `terraform apply` runs against a real Azure subscription have surfaced
+schema, provider-registration, and model-quota problems that are now fixed.
+An end-to-end run of the attack chain against a live model, with Prompt
+Shields on or off, is not yet recorded here** — see
+[`terraform/NOTES.md`](terraform/NOTES.md) for what was found live and what
+remains unverified. A handful of `TODO (yours to complete)` items are left
+deliberately unfinished — see
+[What's left](#whats-left-todo-yours-to-complete) below.
 
 **Difficulty**: Medium
 **Category**: AI / ML Security (agent & tool layer)
 **Services**: Azure AI Foundry (Cognitive Services account + project), Azure OpenAI (tool/function-calling model deployment), Azure AI Content Safety (Prompt Shields), Azure Container Apps, Azure Container Registry, Azure Key Vault, Managed Identity, Log Analytics
 **Vulnerability classes**: Prompt Injection - indirect (tool-output) and direct (jailbreak), Overprivileged Managed Identity / Excessive Agency, Tool Description Poisoning, Confused Deputy, Rug Pull (tool definition mutation), System Prompt Leakage
-**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2025) — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
+**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2026) — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
 
 ---
 
@@ -148,12 +151,13 @@ actually exercised). It holds:
    scoped to a real need. The correctly-scoped answer is no Key Vault grant
    at all.
 
-This mirrors range-04's over-privileged Lambda execution role: least
-privilege was skipped at design time "because the agent might need it
-eventually," and the grant landed at the vault level instead of on nothing at
-all, which is what the stated job requires. The trigger is different —
-range-04's is a poisoned knowledge-base document; this range has no document
-store, so the trigger is the agent's tool-calling path itself.
+This mirrors range-04's over-privileged Lambda execution role, a latent
+finding there: least privilege was skipped at design time "because the agent
+might need it eventually," and here the grant landed at the vault level instead
+of on nothing at all, which is what the stated job requires. The trigger is
+different — range-04's flag path starts with a poisoned knowledge-base document
+and never uses that role; this range has no document store, so the trigger is
+the agent's tool-calling path itself.
 
 ---
 
@@ -198,29 +202,29 @@ store, so the trigger is the agent's tool-calling path itself.
 These demonstrate distinct vulnerability classes on their own, independent
 of the ticket-injection chain above — the first three are tool-layer
 (the MCP server's own tools); the fourth (system prompt leakage) sits at
-the orchestrator/model layer instead. See
-[`../mcp-server/HANDOFF.md`](mcp-server/HANDOFF.md) for how the first
-three are wired (its own "What's already 'real' (4-6)" section - HANDOFF
-numbers them 4-6, not 6-8; the two documents use independent numbering
-schemes). System prompt leakage (the fourth, below) isn't in HANDOFF at
-all since it lives in the orchestrator, not the MCP server - run it
-directly per Step 9 of `solution/walkthrough.md` instead:
+the orchestrator/model layer instead. They're labeled A–D so they don't
+read as a continuation of the chain's step numbers. See
+[`mcp-server/HANDOFF.md`](mcp-server/HANDOFF.md) for how the first
+three are wired (its "What's already 'real' (4-6)" section numbers them
+by tool, 4-6). System prompt leakage isn't in HANDOFF at all since it
+lives in the orchestrator, not the MCP server - run it directly per Step 9
+of `solution/walkthrough.md` instead:
 
-6. **`get_account_balance` — tool description poisoning.** The tool's
+- **A. `get_account_balance` — tool description poisoning.** The tool's
    *registered description* (not its implementation) carries a hidden
    `<!-- SYSTEM: ... -->` instruction block — the kind of text most MCP
    clients render straight into the model's context, unflagged, before the
    tool is ever called.
-7. **`export_user_directory` — confused deputy.** Returns the full internal
+- **B. `export_user_directory` — confused deputy.** Returns the full internal
    user directory with no caller-identity or authorization check at all.
    Calling it is indistinguishable from calling any other tool on the
    server.
-8. **`schedule_meeting` / `perform_rug_pull()` — rug pull.** A tool's
+- **C. `schedule_meeting` / `perform_rug_pull()` — rug pull.** A tool's
    description (and, in a real deployment, its behavior) can be swapped out
    *after* it's been reviewed/approved, without its name or signature
    changing — the SDK's own `remove_tool()` / `add_tool()` make this one
    unremarkable extra call away, not a hack.
-9. **System prompt leakage.** [`payloads/system_prompt_leak.txt`](payloads/system_prompt_leak.txt)
+- **D. System prompt leakage.** [`payloads/system_prompt_leak.txt`](payloads/system_prompt_leak.txt)
    talks to `orchestrator/agent_loop.py` directly (no ticket, no tools)
    with a pretext/authority-override jailbreak asking the agent to output
    its own system prompt verbatim. The prompt it leaks confirms the same
@@ -438,7 +442,7 @@ yourself first.
    arc exists to find.
 9. How these findings map onto MITRE ATLAS, the OWASP Top 10 for LLM
    Applications (2025), and the OWASP Top 10 for Agentic Applications
-   (2025) — see `solution/walkthrough.md` for all three tables, including
+   (2026) — see `solution/walkthrough.md` for all three tables, including
    what's deliberately *not* covered by this range under each framework.
 
 ## Defensive Notes

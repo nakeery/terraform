@@ -3,9 +3,10 @@
 # range-05-mcp-agent-compromise
 #
 # Fifth entry in the "Offensive Cloud & AI Range" series. Where
-# range-04 (bedrock-rag-injection) hijacks an AWS Bedrock assistant
-# through a poisoned knowledge-base document, this range moves the
-# same lesson onto Azure AI Foundry and a different trigger: an
+# range-04 (bedrock-rag-injection) poisons an AWS Bedrock assistant's
+# knowledge base and keeps its over-privileged tool role as a latent
+# finding, this range moves that least-privilege lesson onto Azure AI
+# Foundry and puts it on the path with a different trigger: an
 # over-scoped identity sitting behind a tool/function-calling agent,
 # reachable the moment that agent's tool-calling path is abused
 # (prompt injection via a tool result, a compromised MCP-style
