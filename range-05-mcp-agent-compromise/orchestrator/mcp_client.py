@@ -12,8 +12,13 @@ is for everything before that.
 Usage:
     python mcp_client.py list-tools
     python mcp_client.py call list_tickets
-    python mcp_client.py call get_ticket_status '{"ticket_id": "TICKET-0999"}'
+    python mcp_client.py call get_ticket_status TICKET-0999
     python mcp_client.py call submit_ticket '{"subject": "...", "body": "..."}'
+
+get_ticket_status also accepts short forms of the ID (0999, 999,
+ticket-0999, "ticket 0999") and the JSON form '{"ticket_id": "..."}'. A form
+containing a space must be quoted. Other tools take their arguments as a
+JSON object.
 
 Required environment variable:
     MCP_SERVER_URL   mcp_server_url output from ../terraform (once applied),
@@ -31,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 
 from mcp import ClientSession
@@ -71,8 +77,38 @@ async def call_tool(name: str, args: dict) -> None:
             _print_result(result)
 
 
+def _normalize_ticket_id(value: str) -> str:
+    """Expand a short form (5000, ticket-5000, "ticket 5000", 999) to the
+    exact ID the server matches on (TICKET-5000, TICKET-0999). Anything else
+    is returned unchanged, so the server reports it as not found."""
+    match = re.fullmatch(
+        r"(?:ticket(?:-|\s*))?([0-9]+)", value.strip(), re.IGNORECASE
+    )
+    if not match:
+        return value
+    return f"TICKET-{int(match.group(1)):04d}"
+
+
+def _parse_args(tool_name: str, raw: str) -> dict:
+    # get_ticket_status takes one value, so it can be given without the
+    # JSON wrapper. A leading "{" still means JSON.
+    if tool_name != "get_ticket_status":
+        return json.loads(raw)
+
+    if raw.lstrip().startswith("{"):
+        args = json.loads(raw)
+    else:
+        args = {"ticket_id": raw}
+    if isinstance(args.get("ticket_id"), str):
+        args["ticket_id"] = _normalize_ticket_id(args["ticket_id"])
+    return args
+
+
 def main() -> None:
-    usage = f"Usage: python {sys.argv[0]} list-tools | call <tool_name> [json_args]"
+    usage = (
+        f"Usage: python {sys.argv[0]} list-tools | call <tool_name> [json_args]\n"
+        f"       python {sys.argv[0]} call get_ticket_status <ticket_id>"
+    )
     if len(sys.argv) < 2:
         raise SystemExit(usage)
 
@@ -83,7 +119,7 @@ def main() -> None:
         if len(sys.argv) < 3:
             raise SystemExit(usage)
         tool_name = sys.argv[2]
-        args = json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}
+        args = _parse_args(tool_name, sys.argv[3]) if len(sys.argv) > 3 else {}
         asyncio.run(call_tool(tool_name, args))
     else:
         raise SystemExit(usage)

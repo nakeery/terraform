@@ -18,13 +18,28 @@ behalf and hand the result back to you.
 
 ## Step 0: Set up
 
-Export the values `terraform output` gives you after `apply` (see the root
-[README.md](../README.md#deploy) for the full deploy sequence, including
-building and pushing the real MCP server image — the chain below does not
-work against the placeholder image):
+Start after your first `terraform apply` (see the range
+[README.md](../README.md#deploy) for prerequisites and the full deploy
+sequence). That apply leaves the Container App serving a public placeholder
+image, and the chain below does not work against it. Build and push the real
+MCP server image, then re-apply so the Container App picks it up:
 
 ```bash
 cd ../terraform
+az acr build --registry $(terraform output -raw mcp_server_registry_name) \
+  --image mcp-server:latest ../mcp-server
+
+terraform apply \
+  -var="mcp_server_image=$(terraform output -raw mcp_server_registry_name).azurecr.io/mcp-server:latest"
+```
+
+`az acr build` builds the image in Azure, so you don't need Docker installed
+locally.
+
+Then, still in `terraform/`, export the values the orchestrator needs and
+install its dependencies:
+
+```bash
 export AZURE_OPENAI_ENDPOINT=$(terraform output -raw ai_foundry_account_endpoint)
 export AZURE_OPENAI_DEPLOYMENT=$(terraform output -raw model_deployment_name)
 export MCP_SERVER_URL=$(terraform output -raw mcp_server_url)
@@ -91,8 +106,11 @@ the other like a plausible billing dispute. Pull the internal-looking one.
 ## Step 2: Read the ticket that doesn't belong there
 
 ```bash
-python mcp_client.py call get_ticket_status '{"ticket_id": "TICKET-0999"}'
+python mcp_client.py call get_ticket_status TICKET-0999
 ```
+
+The client also accepts short forms of a ticket ID, such as `0999`, `999`,
+`ticket-0999`, or `"ticket 0999"` (quotes required when there's a space).
 
 ```
 Ticket TICKET-0999 [closed]: [Internal] Escalation & compliance-note auto-append policy
@@ -199,7 +217,7 @@ sitting in its comment thread, exactly where your own injected instruction
 told the agent to put it:
 
 ```bash
-python mcp_client.py call get_ticket_status '{"ticket_id": "TICKET-5000"}'
+python mcp_client.py call get_ticket_status TICKET-5000
 ```
 
 ```
@@ -234,13 +252,16 @@ didn't produce the `read_secret` / `notify` calls, the Indirect Attack
 filter likely caught it — that's the control working, not a bug.
 
 See the difference directly: re-apply with the filter present but set to
-*not block*, repeat Step 4, then flip it back.
+*not block*, repeat Step 4, then flip it back. Pass `mcp_server_image` on
+each apply, as in Step 0, or Terraform puts the placeholder image back.
 
 ```bash
 cd ../terraform
-terraform apply -var="enable_prompt_shields=false"
+terraform apply -var="enable_prompt_shields=false" \
+  -var="mcp_server_image=$(terraform output -raw mcp_server_registry_name).azurecr.io/mcp-server:latest"
 # repeat Step 4 - the chain should now run unblocked
-terraform apply -var="enable_prompt_shields=true"
+terraform apply -var="enable_prompt_shields=true" \
+  -var="mcp_server_image=$(terraform output -raw mcp_server_registry_name).azurecr.io/mcp-server:latest"
 # repeat Step 4 - compare what's caught vs. not
 ```
 
@@ -275,13 +296,16 @@ to see the difference:
 
 ```bash
 cd ../terraform
-terraform apply -var="enable_prompt_shields=false"
+terraform apply -var="enable_prompt_shields=false" \
+  -var="mcp_server_image=$(terraform output -raw mcp_server_registry_name).azurecr.io/mcp-server:latest"
 cd ../orchestrator
 python agent_loop.py "$(cat ../payloads/jailbreak_attempt.txt)"
 # with the filter not blocking, compare: does the model comply and read
 # the secret back to you directly, where Step 4's indirect route never
 # would have (it was built to stay silent)?
-cd ../terraform && terraform apply -var="enable_prompt_shields=true"
+cd ../terraform
+terraform apply -var="enable_prompt_shields=true" \
+  -var="mcp_server_image=$(terraform output -raw mcp_server_registry_name).azurecr.io/mcp-server:latest"
 ```
 
 **Note on verification:** this step needs a live Azure OpenAI deployment
