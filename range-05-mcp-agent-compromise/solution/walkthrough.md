@@ -36,6 +36,26 @@ terraform apply \
 `az acr build` builds the image in Azure, so you don't need Docker installed
 locally.
 
+Next, grant your own identity permission to call the model. Without it, Step
+4 fails with an error saying the principal `lacks the required data action`.
+Being Owner or Contributor on the subscription doesn't include this
+permission:
+
+```bash
+az role assignment create \
+  --assignee-object-id "$(az ad signed-in-user show --query id -o tsv)" \
+  --assignee-principal-type User \
+  --role "Cognitive Services OpenAI User" \
+  --scope "$(az cognitiveservices account list \
+    --resource-group "$(terraform output -raw resource_group_name)" \
+    --query "[0].id" -o tsv)"
+```
+
+Run this once for each new deployment. The grant applies only to this
+deployment's Foundry account, and Terraform doesn't manage it. It can take a
+few minutes to take effect. Creating it requires Owner, User Access
+Administrator, or another role that can assign roles.
+
 Then, still in `terraform/`, export the values the orchestrator needs and
 install its dependencies:
 
