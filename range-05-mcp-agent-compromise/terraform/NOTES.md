@@ -6,7 +6,7 @@
 |---|---|---|
 | `main.tf` | `azurerm_resource_group`, provider/locals/tags | project scaffolding |
 | `identity.tf` | `azurerm_user_assigned_identity.agent`, a single `azurerm_role_assignment` | **the vulnerability** - the over-scoped identity |
-| `ai_foundry.tf` | `azurerm_cognitive_account` (kind `AIServices`), `azurerm_cognitive_account_project`, `azurerm_cognitive_account_rai_policy` (Prompt Shields), `azurerm_cognitive_deployment` | the agent's compute + model + guardrail |
+| `ai_foundry.tf` | `azurerm_cognitive_account` (kind `AIServices`), `azurerm_role_assignment` (model access for whoever applies), `azurerm_cognitive_account_project`, `azurerm_cognitive_account_rai_policy` (Prompt Shields), `azurerm_cognitive_deployment`, `terraform_data` (runs `orchestrator/check_access.py` until model access works) | the agent's compute + model + guardrail |
 | `keyvault.tf` | `azurerm_key_vault`, `azurerm_key_vault_secret` (dummy) | pivot target |
 | `container_app.tf` | `azurerm_container_registry`, `azurerm_log_analytics_workspace`, `azurerm_container_app_environment`, `azurerm_container_app` | hosts the MCP server; where the over-scoped identity is actually exercised |
 | `access.tf` | `data.http.my_ip`, allowlist locals | operator-IP restriction on the Foundry account and Container App ingress |

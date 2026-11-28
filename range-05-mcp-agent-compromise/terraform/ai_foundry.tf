@@ -82,6 +82,18 @@ resource "azurerm_cognitive_account" "foundry" {
   tags = local.common_tags
 }
 
+# Lets whoever applies this stack call the model: orchestrator/agent_loop.py
+# runs as the operator's own `az login` identity, and Owner/Contributor
+# don't include the data action it needs. Setup plumbing for the agent's
+# *caller*, not part of the attack surface - the over-scoped identity in
+# identity.tf is a separate principal. Assumes the same identity runs
+# Terraform and the orchestrator; if not, the latter needs its own grant.
+resource "azurerm_role_assignment" "deployer_openai_user" {
+  scope                = azurerm_cognitive_account.foundry.id
+  role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = data.azurerm_client_config.current.object_id
+}
+
 resource "azurerm_cognitive_account_project" "support_agent" {
   name                 = "proj-${local.name_prefix}-${local.suffix}"
   cognitive_account_id = azurerm_cognitive_account.foundry.id
@@ -177,6 +189,30 @@ resource "azurerm_cognitive_deployment" "agent_model" {
   rai_policy_name = azurerm_cognitive_account_rai_policy.prompt_shields.name
 
   depends_on = [azurerm_cognitive_account_project.support_agent]
+}
+
+# Holds `apply` open until the role assignment above has actually taken
+# effect, so a successful apply means the model is usable. Runs the script
+# on the machine running Terraform (Python 3 + Azure CLI). It fails the
+# apply on timeout; running apply again repeats the check. Re-runs only
+# when the grant or the model deployment is replaced.
+resource "terraform_data" "model_access_check" {
+  triggers_replace = [
+    azurerm_role_assignment.deployer_openai_user.id,
+    azurerm_cognitive_deployment.agent_model.id,
+  ]
+
+  provisioner "local-exec" {
+    # working_dir instead of a path in the command: quoted paths don't
+    # survive local-exec's cmd /C on Windows.
+    working_dir = "${path.module}/../orchestrator"
+    command     = "${var.python_command} check_access.py"
+
+    environment = {
+      AZURE_OPENAI_ENDPOINT   = azurerm_cognitive_account.foundry.endpoint
+      AZURE_OPENAI_DEPLOYMENT = azurerm_cognitive_deployment.agent_model.name
+    }
+  }
 }
 
 # TODO (yours to complete): create the Agent object + its single

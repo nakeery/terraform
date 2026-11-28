@@ -309,18 +309,31 @@ discovery path.
 - Docker (or `az acr build`, which needs no local Docker) to build and push
   the real MCP server image — the first `apply` stands up a placeholder
   image so the stack applies cleanly before that's done.
-- Python 3.11+ to run `orchestrator/agent_loop.py` locally.
+- Python 3.11+ to run `orchestrator/agent_loop.py` locally. `terraform apply`
+  also uses it, with the Azure CLI, on the machine running Terraform (see
+  below). If `python` isn't on that machine's PATH, pass
+  `-var="python_command=python3"`.
 - The identity you run the orchestrator as (your own `az login` identity)
-  needs data-plane access to the model deployment — typically the
+  needs data-plane access to the model deployment: the
   `Cognitive Services OpenAI User` role on the Foundry account. This stack
-  doesn't grant it, since that script stands in for the agent's caller, not
-  part of the documented attack surface.
+  grants it to whoever runs `terraform apply` (`ai_foundry.tf`); if you run
+  the orchestrator as a different identity, grant that one yourself. The
+  grant is for the agent's caller and isn't part of the documented attack
+  surface. If you already assigned the role by hand on an existing
+  deployment, delete or `terraform import` that assignment before applying,
+  or the apply fails with `RoleAssignmentExists`.
 
 ```bash
 cd terraform
 terraform init
 terraform apply
 ```
+
+The first apply ends by running `orchestrator/check_access.py`, which sends a
+small request to the model as your `az login` identity and retries until it's
+accepted. The environment isn't ready until it prints `Model access
+confirmed`. It gives up after 10 minutes and fails the apply; run `terraform
+apply` again to repeat the check.
 
 The Foundry account and Container App ingress are auto-locked to your
 current public IP (via `data.http.my_ip`); override with
