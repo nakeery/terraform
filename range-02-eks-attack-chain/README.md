@@ -7,16 +7,20 @@ demonstrates "I know how to build this securely," this project demonstrates "I
 know exactly what breaks, and how, when someone doesn't."
 
 > **Series:** [Offensive Cloud & AI Range](../README.md)  
-> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → **range-02 · Attack Chain** → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md)
+> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → **range-02 · Attack Chain** → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md) → [range-05 · MCP Agent Compromise](../range-05-mcp-agent-compromise/README.md)
 
 **Status: complete.** Every step in the chain below is built and walkable end to
 end; the full exploitation path is in
 [`solution/walkthrough.md`](solution/walkthrough.md).
 
+**Framework mappings**: MITRE ATT&CK, OWASP Top 10 for Kubernetes (2025) — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-attck-mapping)
+
 ## The attack chain
 
-Each step maps to a real, named incident or documented technique -
-not an arbitrary "turn the security off" toggle. Walked in order:
+Each step maps to a real, named incident or documented technique - not an
+arbitrary "turn the security off" toggle - and onto MITRE ATT&CK and the
+OWASP Top 10 for Kubernetes (2025); see `solution/walkthrough.md` for both
+mapping tables. Walked in order:
 
 1. **Exposed admin tooling, no auth** (`k8s/vulnerable-dashboard.yaml`)
    Internet-facing pod via `LoadBalancer`, no authentication layer.

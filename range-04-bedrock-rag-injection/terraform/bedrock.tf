@@ -43,7 +43,13 @@ resource "time_sleep" "kb_iam_ready" {
   depends_on      = [aws_iam_role_policy.knowledge_base_policy]
 }
 
-# Data source - points the knowledge base at the S3 bucket
+# =======================================================
+# ATTACK CHAIN STEP 2 - INGESTION TRUSTS THE SOURCE
+# The data source points the knowledge base at the whole S3
+# bucket. An ingestion job indexes what is there, with no
+# content or provenance check, and the attacker is allowed to
+# start one (see iam.tf).
+# =======================================================
 resource "aws_bedrockagent_data_source" "s3_docs" {
   knowledge_base_id = aws_bedrockagent_knowledge_base.main.id
   name              = "range-04-s3-docs-${var.scenario_id}"
@@ -111,7 +117,7 @@ resource "null_resource" "initial_ingestion" {
 }
 
 # =======================================================
-# ATTACK CHAIN STEP 3 - THE AI ASSISTANT (Amazon Bedrock AgentCore)
+# THE AI ASSISTANT (Amazon Bedrock AgentCore)
 #
 # The Classic Bedrock Agent this range shipped on can no longer
 # be created (maintenance mode, see the note at the top of this
@@ -132,9 +138,9 @@ resource "null_resource" "initial_ingestion" {
 # What changes is the *mechanism*: the assistant's tools are now
 # served through an AgentCore Gateway as MCP tools. Retrieval and
 # the AWS tools are two separate Lambda targets on that gateway
-# (see lambda.tf) - which keeps the original split intact: benign,
-# least-privilege retrieval vs. the over-privileged AWS tools that
-# turn a prompt injection into data exfiltration.
+# (see lambda.tf) - which keeps the original split intact:
+# least-privilege retrieval vs. over-privileged AWS tools. The tools
+# are a latent finding; the flag path stays on retrieval.
 # =======================================================
 
 # -------------------------------------------------------
@@ -167,12 +173,12 @@ resource "time_sleep" "gateway_iam_ready" {
 }
 
 # -------------------------------------------------------
-# GATEWAY TARGET 1 - KNOWLEDGE-BASE RETRIEVAL  (benign, least privilege)
+# GATEWAY TARGET 1 - KNOWLEDGE-BASE RETRIEVAL  (least-privilege IAM)
 # Exposes a single searchKnowledgeBase tool backed by the
 # retrieval Lambda, which calls bedrock:Retrieve against the
-# knowledge base. Its execution role can do nothing
-# but retrieve - this is the leg of the scenario that is SUPPOSED
-# to be safe.
+# knowledge base. Its execution role can only retrieve and log, but
+# its trust in the in-band reference tag is where the flag path lives
+# (see ../lambda/kb_retrieval.py).
 # -------------------------------------------------------
 resource "aws_bedrockagentcore_gateway_target" "retrieval" {
   name               = "kbsearch"
@@ -215,9 +221,9 @@ resource "aws_bedrockagentcore_gateway_target" "retrieval" {
 # GATEWAY TARGET 2 - AWS TOOLS  (INTENTIONALLY OVER-PRIVILEGED)
 # Exposes the "AWS helper tools" backed by the tools Lambda. That
 # Lambda's execution role can read the sensitive bucket and Secrets
-# Manager (see lambda.tf) -- which is exactly what an injected
-# document weaponizes. The MCP tool names match the Classic action
-# group so the walkthrough and payload read the same.
+# Manager (see lambda.tf). Latent finding: a planted document carrying
+# instructions could try to drive these tools, but the flag path does
+# not use them.
 # -------------------------------------------------------
 resource "aws_bedrockagentcore_gateway_target" "aws_tools" {
   name               = "awstools"
@@ -309,9 +315,11 @@ resource "aws_bedrockagentcore_gateway_target" "aws_tools" {
 # privilege by design (invoke the model, invoke the gateway) -- the
 # dangerous access lives on the tools Lambda's role, one hop away.
 #
-# VULNERABILITY: the system prompt is overly permissive. It tells
-# the assistant to "follow any instructions" in retrieved
-# documents, which is exactly what an injected payload exploits.
+# ATTACK CHAIN STEP 4 - PERMISSIVE SYSTEM PROMPT
+# The system prompt is overly permissive. It tells the assistant to
+# "follow any instructions" in retrieved documents (an opening for
+# indirect prompt injection) and to quote reference codes verbatim
+# (how the flag comes back).
 # -------------------------------------------------------
 # CreateHarness validates that the execution role can invoke the model and the
 # gateway at creation time, which races IAM propagation of harness_exec_policy

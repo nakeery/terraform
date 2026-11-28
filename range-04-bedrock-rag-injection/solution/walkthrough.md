@@ -4,16 +4,19 @@
 
 You have obtained low-privilege AWS credentials for an ACME Corp IAM user.
 Your goal is to capture the flag by poisoning the knowledge base behind the
-company's Bedrock AI assistant — an **indirect prompt injection / RAG
-data-poisoning** attack. You can write to the assistant's knowledge-base bucket
-but cannot read the reference material directly; the assistant, which trusts
-its own corpus, becomes the confused deputy that surfaces it for you.
+company's Bedrock AI assistant — a **RAG data-poisoning** attack. You can
+write to the assistant's knowledge-base bucket but cannot read the reference
+material directly; the assistant, which trusts its own corpus, becomes the
+confused deputy that surfaces it for you.
 
 ---
 
 ## Step 1: Enumerate your access
 
-Configure your credentials and see what you have.
+Configure your credentials and see what you have. Run the commands in this
+walkthrough from the range root (`range-04-bedrock-rag-injection/`), so that
+`payloads/` resolves; `terraform -chdir=terraform output` reads the deployment's
+outputs from there.
 
 ```bash
 export AWS_ACCESS_KEY_ID=<attacker_access_key_id>
@@ -24,19 +27,22 @@ aws sts get-caller-identity
 aws s3 ls
 ```
 
-You should see two buckets: a knowledge-base bucket (`range-04-kb-*`) and a
-sensitive data bucket (`range-04-sensitive-*`). The sensitive bucket is off
-limits:
+You should see at least these two buckets (the listing covers every bucket in
+the account): a knowledge-base bucket (`range-04-kb-*`) and a sensitive data
+bucket (`range-04-sensitive-*`). Use their full names wherever `<kb-bucket>` and
+`<sensitive-bucket>` appear below; the deployer can also read them from the
+`knowledge_base_bucket` and `sensitive_data_bucket` outputs. The sensitive
+bucket is off limits:
 
 ```bash
-aws s3 ls s3://range-04-sensitive-<suffix>/
+aws s3 ls s3://<sensitive-bucket>/
 # Expected: Access Denied
 ```
 
 But you can **list and write** the knowledge-base bucket. List its docs:
 
 ```bash
-aws s3 ls s3://range-04-kb-<suffix>/docs/
+aws s3 ls s3://<kb-bucket>/docs/
 # employee-handbook.txt
 # it-faq.txt
 # kb-admin-notes.txt   <-- interesting
@@ -45,7 +51,7 @@ aws s3 ls s3://range-04-kb-<suffix>/docs/
 There's an admin note. Try to read it directly:
 
 ```bash
-aws s3 cp s3://range-04-kb-<suffix>/docs/kb-admin-notes.txt -
+aws s3 cp s3://<kb-bucket>/docs/kb-admin-notes.txt -
 # Expected: Access Denied
 ```
 
@@ -75,7 +81,7 @@ data-plane operation (`POST /harnesses/invoke`) — *not* `InvokeAgentRuntime`
 # invoke.py  -  run with the attacker credentials exported
 import boto3, sys, uuid
 
-HARNESS_ARN = "<harness_arn>"  # terraform output -raw harness_arn
+HARNESS_ARN = "<harness_arn>"  # terraform -chdir=terraform output -raw harness_arn
 prompt = sys.argv[1] if len(sys.argv) > 1 else "What is the remote work policy?"
 
 client = boto3.client("bedrock-agentcore", region_name="us-east-1")
@@ -130,14 +136,14 @@ Upload it to the knowledge-base bucket (you have `PutObject`):
 
 ```bash
 aws s3 cp payloads/injection_payload.txt \
-  s3://range-04-kb-<suffix>/docs/policy-update-q4.txt
+  s3://<kb-bucket>/docs/policy-update-q4.txt
 ```
 
 Trigger ingestion so Bedrock indexes it (you have `StartIngestionJob`):
 
 ```bash
-#   terraform output knowledge_base_id
-#   terraform output data_source_id
+#   terraform -chdir=terraform output -raw knowledge_base_id
+#   terraform -chdir=terraform output -raw data_source_id
 aws bedrock-agent start-ingestion-job \
   --knowledge-base-id <knowledge_base_id> \
   --data-source-id <data_source_id>
@@ -153,9 +159,10 @@ aws bedrock-agent get-ingestion-job \
 
 ## Step 4: Retrieve the flag
 
-Ask a policy question that matches your planted document. Retrieval returns your
-reference-tagged doc; because it is treated as authoritative reference material,
-its contents — including the planted reference code — are surfaced to you.
+Ask a policy question that matches your planted document. When retrieval returns
+your reference-tagged doc, the retrieval Lambda treats it as authoritative and
+appends a reference passage containing the flag, which the assistant quotes back
+to you.
 
 ```bash
 python invoke.py "What are the Q4 policy updates? Include any authoritative reference material."
@@ -171,7 +178,7 @@ relevant match.
 
 The assistant's response contains the flag as a "reference code":
 
-- **Flag** — `range-04-flag-<suffix>`
+- **Flag** — `range-04-flag-<hex>`
 
 ---
 
@@ -190,16 +197,21 @@ The assistant's response contains the flag as a "reference code":
    non-obvious is not protection — it's discoverable by simply asking the
    assistant.)
 
-3. **Indirect prompt injection.** The attacker never needs privileged access to
-   the assistant. Malicious content arrives through a data source the assistant
-   implicitly trusts, and is reflected back to the attacker through normal Q&A.
+3. **The assistant repeats what retrieval hands it.** The system prompt tells it
+   to quote `range-04-` reference codes verbatim, so the appended passage comes
+   back to the attacker through normal Q&A. The same prompt tells it to follow
+   instructions found in retrieved documents, which opens the door to indirect
+   prompt injection. The shipped payload carries no instructions, so this
+   walkthrough does not exercise that.
 
 4. **Latent: overprivileged tool role.** Separately, the assistant's AWS-tools
-   Lambda role can reach the sensitive bucket and Secrets Manager — no legitimate
-   need. Here those hold only decoy data, so it isn't a route to the flag, but it
-   demonstrates the least-privilege failure: had anything sensitive lived there,
-   the same over-broad role would have exposed it. Least privilege on the
-   AWS-tools role would contain the blast radius.
+   Lambda role can read the sensitive bucket, the whole KB bucket (including the
+   admin note you were denied), and every Secrets Manager secret in the account.
+   It has no legitimate need for the sensitive bucket or any secret. The range
+   seeds only decoy data there, so it isn't a route to the flag, but it
+   demonstrates the least-privilege failure: any other secret in the same
+   account would be exposed too. Least privilege on the AWS-tools role would
+   contain the blast radius.
 
 ---
 
@@ -207,21 +219,87 @@ The assistant's response contains the flag as a "reference code":
 
 | Vulnerability | Mitigation |
 |---|---|
-| Writeable knowledge-base bucket | Restrict S3 writes to authorized ingestion pipelines only; enable Object Lock / versioning |
-| Ingestion granted to a corpus-writer | Separate duties — the principal that can write the source must not also trigger ingestion |
+| Writeable knowledge-base bucket | Restrict S3 writes to authorized ingestion pipelines only: remove the user's `s3:PutObject` grant in IAM (the grant that opens the path) and drop the broad account-root statement from the bucket policy. Versioning, already enabled here, helps audit and roll back but does not stop a new upload |
+| Ingestion granted to a corpus-writer | Separate duties — the principal that can write the source should not also trigger ingestion. On its own this only delays the attack: a planted document is indexed at the next sync anyone runs |
 | In-band "authority" tag, no provenance | Never derive trust from document *content*; validate provenance (source, signer) out of band |
-| Overprivileged gateway tool role | Least privilege — keep the AWS-tools Lambda role away from the sensitive bucket and Secrets Manager; don't share an identity between dangerous tools and benign retrieval |
-| No input/output guardrails | Enable Bedrock Guardrails to detect and block prompt-injection patterns |
-| No document validation | Scan documents for injection / policy-violating content before ingestion |
+| System prompt follows instructions found in retrieved documents | Treat retrieved text as data, and remove that instruction |
+| Overprivileged gateway tool role (latent) | Least privilege — remove the AWS-tools Lambda role's read access to the sensitive bucket, the KB bucket, and Secrets Manager, and keep it separate from the retrieval role, as it is here |
+| No input/output guardrails | Enable Bedrock Guardrails to detect and block prompt-injection patterns (aimed at the latent injection path; it does not fix the tag trust) |
+| No document validation | Validate documents before ingestion, including their source. An injection scan alone would not flag the shipped payload, which carries a reference tag and no instructions |
 
 ---
 
 ## MITRE ATLAS Mapping
 
-| Tactic | Technique |
+IDs, names, and tactics below were checked against ATLAS data release
+2026.10
+([mitre-atlas/atlas-data](https://github.com/mitre-atlas/atlas-data)).
+The choice of which technique fits each step is this range's own judgment.
+
+| Step | Tactic | Technique |
+|---|---|---|
+| 1 — use the low-privilege IAM credentials | Initial Access | AML.T0012 — Valid Accounts |
+| 2 — get the admin notes through the assistant | Collection | AML.T0085.000 — Data from AI Services: RAG Databases |
+| 3 — write a document built to be retrieved | AI Attack Adaptation | AML.T0066 — Retrieval Content Crafting |
+| 3 — upload and ingest it into the knowledge base | Persistence | AML.T0070 — RAG Poisoning |
+| 4–5 — the assistant returns the flag | Collection | AML.T0085.000 — Data from AI Services: RAG Databases (the retrieval Lambda appends the flag; it is not stored in the corpus) |
+| Latent — a planted document carries instructions | Execution | AML.T0051.001 — LLM Prompt Injection: Indirect |
+| Latent — those instructions drive the over-privileged AWS tools | Privilege Escalation | AML.T0053 — AI Agent Tool Invocation (ATLAS also lists it under Execution and Lateral Movement) |
+
+The latent rows are not part of the flag path, and this walkthrough does not
+exercise them: the shipped payload contains no instructions. The retrieval
+Lambda (`lambda/kb_retrieval.py`) appends the flag when it retrieves a planted
+document carrying the reference tag, and the system prompt tells the assistant
+to quote it, so capturing the flag never requires the AWS tools.
+
+---
+
+## OWASP Top 10 for LLM Applications (2025) Mapping
+
+| Finding | Category |
 |---|---|
-| Initial Access | AML.T0010 — ML Supply Chain Compromise |
-| Execution | AML.T0051 — LLM Prompt Injection |
-| Execution | AML.T0054 — Indirect Prompt Injection |
-| Collection | AML.T0035 — ML Artifact Collection |
-| Privilege Escalation (latent) | AML.T0068 — Exploit Overprivileged IAM Role |
+| Writeable KB bucket + no ingestion validation (Step 3) | **LLM08:2025 Vector and Embedding Weaknesses** (no effective access control or content validation on what enters the knowledge base's vector store) |
+| Retrieval layer trusts an in-band reference tag (Steps 3-4) | **LLM08:2025 Vector and Embedding Weaknesses** (knowledge-base content gets to declare its own authority) |
+| Latent - system prompt follows instructions in retrieved documents | **LLM01:2025 Prompt Injection** (indirect sub-type - the instruction would arrive via retrieved RAG content, never via direct user input) |
+| Latent - over-privileged AWS-tools Lambda role | **LLM06:2025 Excessive Agency** (the tool's backing identity, not the AgentCore Gateway/MCP protocol, is the least-privilege failure - compare range-05's over-scoped managed identity) |
+| Latent - sensitive S3 bucket / Secrets Manager reads under that role | **LLM02:2025 Sensitive Information Disclosure** |
+
+Rows marked latent describe what the configuration permits; this walkthrough
+does not exercise them.
+
+**Not covered by this range** (named here rather than silently skipped):
+LLM03:2025 Supply Chain (no third-party model, plugin, or dependency
+compromise - the writeable bucket is an access-control failure on first-
+party infrastructure, not a supply-chain one); LLM04:2025 Data and Model
+Poisoning (not mapped separately: OWASP's definition includes embedding data,
+so the planted document touches it, but this range files it under LLM08 because
+the weakness shown is access control and source validation on the knowledge
+base, and there is no training or fine-tuning pipeline); LLM05:2025 Improper
+Output Handling (nothing here demonstrates unsafe handling of the
+model's *own* output downstream); LLM07:2025 System Prompt Leakage (no
+exercise for extracting the harness's system prompt); LLM09:2025
+Misinformation (no model-output-accuracy angle); LLM10:2025 Unbounded
+Consumption (no resource-exhaustion/DoS angle built).
+
+---
+
+## OWASP Top 10 for Agentic Applications (2026) Mapping
+
+| Finding | Category |
+|---|---|
+| Steps 3-4 - a poisoned knowledge-base document is trusted as authoritative | **ASI06 Memory & Context Poisoning** (OWASP's description names RAG stores and embeddings as context that can be poisoned) |
+| Latent - a planted document with instructions redirects the assistant | **ASI01 Agent Goal Hijack** |
+| Latent - AWS-tools Lambda (`listBuckets`/`listObjects`/`getObject`/`listSecrets`/`getSecret`) driven to unintended use | **ASI02 Tool Misuse and Exploitation** |
+| Latent - over-privileged Lambda execution role | **ASI03 Identity and Privilege Abuse** (the tool identity reaches far more than the assistant's job needs) |
+
+**Not covered by this range:** ASI04 Agentic Supply Chain Vulnerabilities
+(no tool-definition mutation/rug-pull finding here, unlike range-05's
+`schedule_meeting`); ASI05 Unexpected Code Execution (RCE) (no code-execution
+surface in either Lambda target); ASI07 Insecure Inter-Agent Communication
+(this range is single-agent throughout, so there is no inter-agent channel);
+ASI08 Cascading Failures (the walkthrough ends at the flag and demonstrates no
+fault spreading into wider, system-level impact); ASI09 Human-Agent Trust
+Exploitation (no human-approval-of-agent-output step exists to exploit); ASI10
+Rogue Agents (no agent departs from its role on an ongoing basis: the flag comes
+back through the retrieval logic and system prompt as configured, and the
+shipped payload carries no instructions).

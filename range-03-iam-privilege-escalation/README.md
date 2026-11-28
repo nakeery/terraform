@@ -9,10 +9,12 @@ breaks the *identity* layer - and does it with nothing but IAM and one
 S3 bucket, so it costs effectively nothing to run.
 
 > **Series:** [Offensive Cloud & AI Range](../README.md)  
-> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → [range-02 · Attack Chain](../range-02-eks-attack-chain/README.md) → **range-03 · IAM Privesc** → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md)
+> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → [range-02 · Attack Chain](../range-02-eks-attack-chain/README.md) → **range-03 · IAM Privesc** → [range-04 · RAG Injection](../range-04-bedrock-rag-injection/README.md) → [range-05 · MCP Agent Compromise](../range-05-mcp-agent-compromise/README.md)
 
 **Status: complete.** All three escalation paths are built and walkable end to
 end, from the low-privilege foothold to full account access.
+
+**Framework mappings**: MITRE ATT&CK Cloud Matrix — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-attck-cloud-matrix-mapping). No OWASP mapping is included; see the walkthrough's "OWASP mapping: deliberately not included" section for why.
 
 ## What this builds
 
@@ -133,10 +135,10 @@ all consumption-billed rather than having no meter to begin with - S3 Vectors
 charges only for vector storage and requests, a rounding error for a knowledge
 base this small, and AgentCore adds nothing at idle - pennies per walk of the
 chain. (It didn't
-always work this way: `range-04` used to run on OpenSearch Serverless,
-which held a fixed ~2-OCU allocation - roughly $350/month - even fully
-idle, making it the one range in the series you couldn't safely leave
-standing.) Both ranges still want teardown for *hygiene* - IAM credential
+always work this way: `range-04` first ran on OpenSearch Serverless,
+which held a fixed multi-OCU allocation even fully idle, making it the one
+range in the series you couldn't safely leave standing, and later on Aurora
+PostgreSQL Serverless v2 before moving to S3 Vectors.) Both ranges still want teardown for *hygiene* - IAM credential
 exposure here, a live agent/Lambda surface there - just no longer for two
 different reasons on the *cost* axis.
 

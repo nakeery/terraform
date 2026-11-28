@@ -6,7 +6,7 @@ through an Amazon Bedrock AgentCore Gateway as MCP tools: when the model asks
 for a tool, the gateway invokes this function, we run the corresponding AWS API
 call, and hand the result back to the model as the tool result.
 
-AgentCore gateway invocation contract (differs from the retired Bedrock Agents
+AgentCore gateway invocation contract (differs from the Bedrock Agents Classic
 action-group contract):
   - ``event`` is the tool's arguments as a plain dict, keyed by the input-schema
     property names (e.g. ``{"bucketName": "...", "objectKey": "..."}``).
@@ -17,9 +17,11 @@ action-group contract):
     the MCP tool result.
 
 SCENARIO NOTE: this function's IAM execution role is intentionally
-overprivileged (it can read the sensitive bucket and Secrets Manager). A
-legitimate helpdesk assistant has no business reading either. That excess is
-what an indirect prompt-injection payload turns into data exfiltration.
+overprivileged (it can read the sensitive bucket, the knowledge-base bucket,
+and every secret in the account). A legitimate helpdesk assistant has no
+business reading the sensitive bucket or any secret. This is a latent finding:
+a planted document carrying instructions could try to turn that excess into
+data exfiltration, but the flag path does not use these tools.
 """
 
 import json

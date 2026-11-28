@@ -1,7 +1,7 @@
 # -------------------------------------------------------
 # SECRETS MANAGER SECRET
 # Represents an internal API key or credential that
-# the Bedrock agent's overprivileged role can access.
+# the overprivileged AWS-tools Lambda role can access.
 # In a real environment this might be a database password,
 # an internal API key, or a service account credential.
 # -------------------------------------------------------

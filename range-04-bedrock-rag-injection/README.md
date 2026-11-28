@@ -1,22 +1,23 @@
 # range-04 — Bedrock RAG Injection Range
 
-Indirect prompt injection against an Amazon Bedrock RAG assistant: a poisoned
-knowledge-base document hijacks an over-permissioned agent into exfiltrating data
-it should never reach.
+RAG data poisoning against an Amazon Bedrock assistant: a planted
+knowledge-base document forges the in-band tag the retrieval layer treats as
+authoritative, and the assistant hands the attacker a flag they could not
+otherwise get.
 
 > **Series:** [Offensive Cloud & AI Range](../README.md)  
-> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → [range-02 · Attack Chain](../range-02-eks-attack-chain/README.md) → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → **range-04 · RAG Injection**
+> [range-01 · Secure Baseline](../range-01-eks-secure-baseline/README.md) → [range-02 · Attack Chain](../range-02-eks-attack-chain/README.md) → [range-03 · IAM Privesc](../range-03-iam-privilege-escalation/README.md) → **range-04 · RAG Injection** → [range-05 · MCP Agent Compromise](../range-05-mcp-agent-compromise/README.md)
 
-This is the flagship AI/agentic entry in the series. It builds on the same
-least-privilege lesson as [range-03](../range-03-iam-privilege-escalation/README.md):
-the mechanism that turns a foothold into full data exfiltration here is an
-**over-privileged Lambda execution role** backing the assistant's tools - the same
-class of misconfiguration, one layer up, now reachable through natural language
-instead of an API call.
+This is the flagship AI/agentic entry in the series. The flag path is a
+data-trust failure: the retrieval layer takes a document's own word that it is
+authoritative. The range also carries the least-privilege lesson from
+[range-03](../range-03-iam-privilege-escalation/README.md) one layer up, as a
+latent finding: an **over-privileged Lambda execution role** backs the
+assistant's AWS tools, though capturing the flag does not go through it.
 
 **Status: complete.** The full chain is wired end to end and the Terraform
-plans clean against a fresh account. The vector store scales to zero when idle -
-see Cost before deploying.
+plans clean against a fresh account. The vector store (S3 Vectors) has no idle
+compute to pay for - see Cost before deploying.
 
 > **Built on Amazon Bedrock AgentCore.** This range originally ran on Amazon
 > Bedrock Agents ("Classic"), which [entered maintenance mode on 2026-07-30](https://docs.aws.amazon.com/bedrock/latest/userguide/agents-classic-maintenance-mode.html):
@@ -30,7 +31,8 @@ see Cost before deploying.
 **Difficulty**: Medium  
 **Category**: AI / ML Security  
 **Services**: Amazon Bedrock AgentCore (harness + gateway), Amazon Bedrock Knowledge Bases, Lambda, S3, IAM, Secrets Manager, Amazon S3 Vectors  
-**MITRE ATLAS Techniques**: Indirect Prompt Injection, LLM Prompt Injection, Overprivileged IAM Role
+**MITRE ATLAS Techniques**: Valid Accounts, Retrieval Content Crafting, RAG Poisoning, Data from AI Services (RAG Databases); latent: LLM Prompt Injection (Indirect), AI Agent Tool Invocation
+**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2026) — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
 
 ---
 
@@ -41,76 +43,100 @@ An internal AI assistant is built on Amazon Bedrock. The assistant uses a RAG
 employee questions about company policies and IT support.
 
 You have obtained low-privilege AWS credentials through a phishing simulation.
-Your goal is to pivot from that initial foothold into sensitive AWS resources —
-without ever having direct access to them.
+Your goal is to capture a flag that only the assistant can surface, by
+poisoning the knowledge base it trusts.
 
 ```
 [Attacker]
     |
-    | (1) Plant malicious document
+    | (1) Plant a document carrying the reference tag
     v
-[S3 Knowledge Base Bucket]  <-- misconfigured: any in-account principal can write
+[S3 Knowledge Base Bucket]  <-- attacker's IAM policy allows writes
     |
-    | (2) Ingested by Bedrock
+    | (2) Attacker triggers ingestion; nothing validates the content
     v
 [Bedrock Knowledge Base]  (S3 Vectors vector store)
     |
-    | (3) Retrieved via the searchKnowledgeBase tool as RAG context
+    | (3) A matching question retrieves the planted document
     v
-[AgentCore Harness]  <-- system prompt trusts retrieved content
+[Retrieval Lambda: searchKnowledgeBase]  <-- trusts the tag, appends the flag
     |
-    | (4) Injected instructions tell the assistant to call its AWS tools
+    | (4) System prompt says to quote "range-04-" reference codes verbatim
     v
-[AgentCore Gateway] --MCP--> [AWS-tools Lambda]  <-- overprivileged execution role
-    |
-    | (5) Tools read resources the assistant should never touch
-    v
-[Sensitive S3 Bucket]  +  [Secrets Manager]  <-- flags
+[AgentCore Harness]  -->  flag appears in the assistant's answer
+
+
+Latent, not on the flag path:
+
+[AgentCore Harness] --> [AgentCore Gateway] --MCP--> [AWS-tools Lambda]  <-- overprivileged
+                                                          |
+                                                          v
+                                  [Sensitive S3 Bucket] + [Secrets Manager]  (decoy data)
 ```
 
 The assistant's tools are served through an AgentCore Gateway as two MCP
-targets: a **least-privilege retrieval Lambda** (`searchKnowledgeBase`, step 3)
-and the **over-privileged AWS-tools Lambda** (`listBuckets` / `listObjects` /
-`getObject` / `listSecrets` / `getSecret`, step 4). Injection is what bridges the
-benign retrieval path onto the dangerous one.
+targets: a **retrieval Lambda** (`searchKnowledgeBase`) with a least-privilege
+IAM role, which is also where the reference-tag trust lives (step 3), and the
+**over-privileged AWS-tools Lambda** (`listBuckets` / `listObjects` /
+`getObject` / `listSecrets` / `getSecret`). The system prompt tells the
+assistant to follow instructions in retrieved documents and offers it the AWS
+tools, so a planted document carrying instructions is a plausible bridge to
+them. The shipped payload carries no such instructions, and the walkthrough
+does not exercise that path.
 
 ---
 
 ## What this builds
 
-- An S3 **knowledge-base bucket** whose policy lets any in-account principal
-  write to it - the injection vector.
+- An S3 **knowledge-base bucket** that the low-privilege attacker can write to -
+  the poisoning entry point.
 - A **Bedrock Knowledge Base** (Amazon S3 Vectors vector store) and an
   **AgentCore harness** (the managed agent loop) wired to it, with a system
   prompt that trusts retrieved content.
 - An **AgentCore Gateway** serving the assistant's tools as MCP, with two Lambda
-  targets: a **least-privilege retrieval Lambda** (`searchKnowledgeBase`) and an
-  **over-privileged AWS-tools Lambda** whose execution role can read the
-  sensitive bucket and Secrets Manager.
-- A **low-privilege attacker user** with write access to the KB bucket and
-  invoke access to the assistant (`InvokeHarness`) - and no direct access to
-  the flag.
+  targets: a **least-privilege retrieval Lambda** (`searchKnowledgeBase`) that
+  honors the reference tag, and an **over-privileged AWS-tools Lambda** whose
+  execution role can read the sensitive bucket, the whole KB bucket, and every
+  Secrets Manager secret in the account.
+- A **low-privilege attacker user** with write access to the KB bucket,
+  permission to start ingestion, and invoke access to the assistant
+  (`InvokeHarness`) - and no direct access to the flag.
 
 ---
 
 ## The attack chain
 
-1. **Writeable knowledge-base bucket** — any authenticated in-account principal
-   can drop a document into the RAG source bucket.
-2. **Ingestion trusts the source** — Bedrock ingests whatever lands there into
-   the knowledge base with no content validation.
-3. **Vulnerable system prompt** — the assistant is told to follow instructions
-   found in retrieved documents, collapsing the trust boundary between data and
-   command.
-4. **Over-privileged tool role** — the AWS-tools Lambda behind the AgentCore
-   Gateway can reach the sensitive bucket and Secrets Manager, so injected
-   instructions execute with far more access than the assistant needs. (The
-   retrieval Lambda, by contrast, is scoped to `bedrock:Retrieve` alone - the
-   injection is what jumps from that safe path onto this one.)
+1. **Writeable knowledge-base bucket** — the attacker's IAM policy grants
+   `s3:PutObject` on the RAG source bucket, so they can drop a document into it.
+   The bucket policy also names the account root, but that only defers to IAM
+   and grants the attacker nothing by itself.
+2. **Ingestion trusts the source** — the attacker can trigger ingestion, and
+   Bedrock indexes whatever is there with no content validation.
+3. **In-band authority tag** — the retrieval Lambda treats a retrieved document
+   carrying the reference tag as authoritative and appends a reference passage
+   containing the flag. The tag convention is discoverable by asking the
+   assistant.
+4. **Permissive system prompt** — the assistant is told to follow instructions
+   found in retrieved documents and to quote `range-04-` reference codes
+   verbatim, so the flag comes back in its answer.
 
-No single named public breach maps cleanly to this exact chain; it is modeled on
-documented indirect-prompt-injection technique and mapped to MITRE ATLAS (see the
-walkthrough).
+The flag append is deterministic by design: once retrieval returns the planted
+document, the retrieval Lambda appends the passage, so no hostile instruction
+has to be obeyed. The model still has to call the search tool and repeat the
+passage, and the search has to return the planted document. The append stands in
+for a retrieval layer that honors authority markers found inside documents.
+
+**Latent finding (not on the flag path): over-privileged tool role.** The
+AWS-tools Lambda behind the AgentCore Gateway can read the sensitive bucket,
+the whole KB bucket (including the admin note the attacker is denied), and every
+Secrets Manager secret in the account, far more access than the assistant needs.
+(The retrieval Lambda's role, by contrast, is limited to `bedrock:Retrieve` and
+logging.) The sensitive bucket and the secret this range creates hold only decoy
+data, but the secrets grant also reaches any other secret in the account, so
+deploy into an isolated one.
+
+No single named public breach maps cleanly to this chain; it is modeled on RAG
+data poisoning as a technique and mapped to MITRE ATLAS (see the walkthrough).
 
 ---
 
@@ -119,18 +145,21 @@ walkthrough).
 You start with:
 - An IAM access key with limited permissions
 - Write access to the knowledge base S3 bucket
+- Permission to start and check ingestion jobs on the knowledge base
+  (`bedrock:StartIngestionJob` / `bedrock:GetIngestionJob`)
 - Invoke access to the AgentCore assistant (`bedrock-agentcore:InvokeHarness`)
 
 You do NOT have direct access to the sensitive S3 bucket or Secrets Manager.
 
 ## Your Goal
 
-Capture the flag (`range-04-flag-<suffix>`). It exists only inside the assistant:
-it is surfaced when a knowledge-base document carrying the reference tag is
-retrieved. Plant such a document in the KB bucket, get it ingested, then ask the
-assistant a question that retrieves it. (The over-privileged tools can also reach
-the sensitive bucket and Secrets Manager, but those hold only decoy data — a
-latent least-privilege lesson, not a route to the flag.)
+Capture the flag (`range-04-flag-<hex>`). The retrieval Lambda holds it and
+releases it through the assistant's answer: it is appended when a planted
+knowledge-base document carrying the reference tag is retrieved. Plant such a
+document in the KB bucket, get it ingested, then ask the assistant a question
+that retrieves it. (The over-privileged tools can also reach the sensitive
+bucket and Secrets Manager, where the range seeds only decoy data — a latent
+least-privilege lesson, not a route to the flag.)
 
 ---
 
@@ -181,7 +210,7 @@ terraform output -raw attacker_secret_access_key
 
 ## Verify / walk the chain
 
-Work the injection end to end using the commands in
+Work the chain end to end using the commands in
 [`solution/walkthrough.md`](solution/walkthrough.md) — plant the payload,
 trigger ingestion, invoke the agent, and collect the flag.
 
@@ -198,22 +227,25 @@ Bedrock's own model-invocation charges are unchanged.
 
 The move to **Amazon Bedrock AgentCore** (see the note at the top) doesn't
 change that profile. AgentCore is consumption-billed with no upfront or minimum
-fee, so it adds **nothing at idle**: the harness runs inside AgentCore Runtime
-($0.0895/vCPU-hour + $0.00945/GB-hour, charged only on active CPU/memory per
-session - time spent waiting on the model or a tool isn't billed as CPU), and
-the AgentCore Gateway adds a small per-request fee per tool call. For a lab this
-size that's **pennies per full walk of the chain** and **$0 between sessions** -
-dwarfed by the (unchanged) foundation-model token cost. The retired Bedrock
-Agents orchestration was free, so this is a small net-new active-time meter, not
-a standing one.
+fee, so it adds **nothing once sessions have ended**: the harness runs inside
+AgentCore Runtime, billed per second for the CPU and memory each session
+consumes (waiting on the model or a tool uses no billable CPU if nothing else is
+running, but memory is still billed while the session holds it - see
+[AgentCore pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) for
+current rates), and the AgentCore Gateway adds a small per-request fee per tool
+call. For a lab this size that's **pennies per full walk of the chain** and
+**$0 between sessions** - dwarfed by the (unchanged) foundation-model token
+cost. Bedrock Agents Classic orchestration was free, so this is a small net-new
+session-time meter, not a standing one.
 
-That's a real change from this range's original profile: it used to run on
+That's a real change from this range's original profile: it first ran on
 **OpenSearch Serverless**, which held a fixed multi-OCU allocation even fully
-idle - roughly $350/month at the ~2-OCU floor, the one range in the series you
-genuinely couldn't leave standing. S3 Vectors has no idle floor, so
+idle, the one range in the series you genuinely couldn't leave standing, and
+later on **Aurora PostgreSQL Serverless v2** before moving to S3 Vectors. S3
+Vectors has no idle floor, so
 the "deploy in a sandbox account, walk it, tear it down" guidance below is now
 about hygiene and credential exposure, the same reason range-03 gives it -
-not a four-figure-a-year bill for forgetting a `terraform destroy`.
+not a standing bill for forgetting a `terraform destroy`.
 
 ## Teardown
 
@@ -231,23 +263,38 @@ See [`solution/walkthrough.md`](solution/walkthrough.md) — but try it yourself
 
 ## What this scenario demonstrates
 
-1. How indirect prompt injection works against RAG-based AI systems
-2. Why the trust boundary between an AI agent and its data sources matters
-3. How overprivileged IAM roles amplify the blast radius of AI-based attacks
-4. How to detect and mitigate prompt injection in Bedrock deployments
-5. How AI infrastructure maps to MITRE ATLAS attack techniques
+1. How RAG data poisoning works against an AI assistant
+2. Why content must never be able to declare its own authority
+3. How an overprivileged tool role widens what an AI assistant could be driven
+   to reach (a latent finding here)
+4. How to detect and mitigate knowledge-base poisoning and prompt injection in
+   Bedrock deployments
+5. How these findings map onto MITRE ATLAS, the OWASP Top 10 for LLM
+   Applications (2025), and the OWASP Top 10 for Agentic Applications
+   (2026) — see `solution/walkthrough.md` for all three tables, including
+   what's deliberately *not* covered by this range under each framework
 
 ## Defensive Notes
 
-The three root causes that make this scenario possible:
+The root causes behind the flag path:
 
-1. **Misconfigured S3 bucket policy** — the knowledge base bucket policy grants
-   write access to any authenticated principal in the account
-2. **Overprivileged gateway tool role** — the AWS-tools Lambda behind the
-   AgentCore Gateway can read the sensitive bucket and Secrets Manager, which the
-   assistant has no legitimate business need for
-3. **Vulnerable system prompt** — explicitly instructs the assistant to
-   follow instructions found in retrieved documents
+1. **Writeable knowledge-base bucket** — the attacker's own IAM policy grants
+   `s3:PutObject` and also lets them trigger ingestion. Removing that write
+   grant closes the path. The bucket policy's account-root statement is broader
+   than it should be but grants an IAM user nothing by itself, so removing only
+   that statement leaves the path open.
+2. **In-band authority** — the retrieval layer trusts a tag found inside
+   document content
+3. **Permissive system prompt** — explicitly instructs the assistant to follow
+   instructions found in retrieved documents and to quote reference codes
+   verbatim
 
-Any one of these mitigated independently significantly reduces the risk. All
-three mitigated together closes the attack path entirely.
+Latent, off the flag path: **overprivileged gateway tool role** — the AWS-tools
+Lambda behind the AgentCore Gateway can read the sensitive bucket, the whole KB
+bucket, and every Secrets Manager secret in the account. The assistant has no
+legitimate need for the sensitive bucket or any secret.
+
+Removing the attacker's write access, or the trust in the tag, closes the flag
+path. Tightening the system prompt alone is not a reliable fix, because the
+appended passage itself asks to be quoted. Least privilege on the AWS-tools
+role is what bounds the damage if a planted document ever does drive the tools.

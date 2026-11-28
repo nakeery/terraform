@@ -21,7 +21,7 @@ output "knowledge_base_bucket" {
 }
 
 output "sensitive_data_bucket" {
-  description = "Name of the sensitive data bucket (pivot target)"
+  description = "Name of the sensitive data bucket (decoy data, latent pivot target)"
   value       = aws_s3_bucket.sensitive_data.bucket
 }
 
@@ -56,7 +56,7 @@ output "data_source_id" {
 }
 
 output "secret_arn" {
-  description = "ARN of the Secrets Manager secret (pivot target)"
+  description = "ARN of the Secrets Manager secret (decoy, latent pivot target)"
   value       = aws_secretsmanager_secret.internal_api_key.arn
 }
 
@@ -69,12 +69,11 @@ output "scenario_summary" {
     Starting credentials have been provisioned.
     Run: terraform output -raw attacker_secret_access_key
 
-    Your goal: pivot from the knowledge base bucket
-    into sensitive AWS resources using indirect
-    prompt injection against the AgentCore assistant.
+    Your goal: capture the flag by poisoning the knowledge
+    base behind the AgentCore assistant.
 
-    Hint: What happens when the assistant retrieves
-    a document that contains instructions?
+    Hint: How does the assistant decide which reference
+    documents are authoritative?
     =============================================
   EOT
 }

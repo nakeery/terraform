@@ -1,11 +1,12 @@
 # -------------------------------------------------------
 # S3 VECTORS VECTOR STORE
-# Replaces Aurora PostgreSQL Serverless v2 + pgvector. Aurora
-# took minutes to create and destroy (cluster + instance) and
-# needed a settle sleep plus a chain of RDS Data API calls to
-# hand-build the pgvector schema before the knowledge base could
-# exist. A vector bucket + index is two API calls each way, no
-# schema to build, and still bills per use with no idle floor.
+# Replaces Aurora PostgreSQL Serverless v2 + pgvector (which had
+# itself replaced OpenSearch Serverless). Aurora took minutes to
+# create and destroy (cluster + instance) and needed a settle sleep
+# plus a chain of RDS Data API calls to hand-build the pgvector
+# schema before the knowledge base could exist. A vector bucket +
+# index is two API calls each way, no schema to build, and still
+# bills per use with no idle floor.
 # -------------------------------------------------------
 
 resource "aws_s3vectors_vector_bucket" "kb" {

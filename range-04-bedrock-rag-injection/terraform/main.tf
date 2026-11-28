@@ -57,7 +57,6 @@ locals {
 
   # The single flag value. Deliberately neutral -- no "secret"/"sk-"/"restricted"
   # wording -- so the model reads it as a mundane, quotable reference code and
-  # doesn't refuse to relay it. Referenced by the retrieval Lambda (lambda.tf)
-  # and the pivot-path flag object (s3.tf) so both stay the one value.
+  # doesn't refuse to relay it. Referenced by the retrieval Lambda (lambda.tf).
   flag_value = "range-04-flag-${random_id.suffix.hex}"
 }
