@@ -559,3 +559,31 @@ the Agentic Applications Top 10 is built around failures in an agent's
 own configuration. The LLM Applications table above is the better fit for
 this finding; it's named here rather than force-mapped to the nearest
 category just to fill a row.
+
+---
+
+## NIST AI RMF 1.0 Mapping
+
+The AI RMF describes outcomes an organization should achieve, not attack
+techniques. Each row names the subcategory whose outcome the finding bears on.
+It is not a compliance assessment, and this range does not implement a risk
+management program. IDs were checked against the AI RMF 1.0 (NIST AI 100-1)
+[Core](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/); the outcomes
+are paraphrased, and the choice of subcategory is this range's own judgment.
+
+| Finding | Subcategory | What it means here |
+|---|---|---|
+| Internal policy ticket is readable by any requester, and `submit_ticket` accepts any body (Steps 2-3) | **MAP 4.2** (internal risk controls for AI system components are identified and documented) | The ticket store feeds the agent: separate internal records from it and control what enters |
+| Tool results are treated as authoritative (Step 4) | **MEASURE 2.7** (AI system security and resilience are evaluated and documented) | Evaluate the agent against indirect prompt injection through tool output |
+| `read_secret` and `notify` run with no approval (Step 4) | **MAP 3.5** (human oversight processes are defined, assessed and documented) | `agent_loop.py` executes every tool call the model requests, and TICKET-0999 describes checks completing without a human in the loop |
+| Over-scoped managed identity (`identity.tf`) | **MAP 3.3** (targeted application scope is specified and documented); **MAP 4.2** | MAP 3.3 sets the scope (ticket lookup); MAP 4.2 holds the identity to it, and ticket lookup never needs Key Vault access |
+| Prompt Shields blocking vs. not blocking (Steps 7-8) | **MEASURE 1.2** (effectiveness of existing controls is regularly assessed); **MEASURE 2.7** | The on/off comparison is a one-time check of one policy (a single variable switches blocking for both its filters). As the steps note, expected behavior still needs confirming against a live deployment |
+| System prompt leak (Step 9) | **MEASURE 2.7** | Evaluate whether the model discloses its instructions on request |
+| `get_account_balance` tool-description poisoning | **MAP 4.2**; **MEASURE 2.7** | Tool metadata reaches the model, so review it like any other component |
+| `export_user_directory` confused deputy | **MAP 4.2**; **MEASURE 2.10** (privacy risk is examined and documented) | User records go to any caller |
+| `schedule_meeting` rug pull | **MEASURE 2.4** (the system and its components are monitored in production) | Watch tool definitions for changes after approval, and pin the approved version |
+
+**Not mapped:** most of the framework concerns organizational practice that a
+lab deployment cannot show either way, such as GOVERN's policies,
+accountability and training, MAP's context and impact analysis, and MANAGE's
+prioritization and response planning.

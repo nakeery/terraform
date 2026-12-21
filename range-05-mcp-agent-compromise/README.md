@@ -33,7 +33,7 @@ deliberately unfinished — see
 **Category**: AI / ML Security (agent & tool layer)
 **Services**: Azure AI Foundry (Cognitive Services account + project), Azure OpenAI (tool/function-calling model deployment), Azure AI Content Safety (Prompt Shields), Azure Container Apps, Azure Container Registry, Azure Key Vault, Managed Identity, Log Analytics
 **Vulnerability classes**: Prompt Injection - indirect (tool-output) and direct (jailbreak), Overprivileged Managed Identity / Excessive Agency, Tool Description Poisoning, Confused Deputy, Rug Pull (tool definition mutation), System Prompt Leakage
-**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2026) — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
+**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2026), NIST AI RMF 1.0 — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
 
 ---
 
@@ -454,9 +454,9 @@ yourself first.
    built with, without handing you the specific convention the discovery
    arc exists to find.
 9. How these findings map onto MITRE ATLAS, the OWASP Top 10 for LLM
-   Applications (2025), and the OWASP Top 10 for Agentic Applications
-   (2026) — see `solution/walkthrough.md` for all three tables, including
-   what's deliberately *not* covered by this range under each framework.
+   Applications (2025), the OWASP Top 10 for Agentic Applications
+   (2026), and the NIST AI RMF 1.0 — see `solution/walkthrough.md` for all four
+   tables, including what's deliberately *not* covered by this range.
 
 ## Defensive Notes
 

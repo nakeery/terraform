@@ -303,3 +303,29 @@ Exploitation (no human-approval-of-agent-output step exists to exploit); ASI10
 Rogue Agents (no agent departs from its role on an ongoing basis: the flag comes
 back through the retrieval logic and system prompt as configured, and the
 shipped payload carries no instructions).
+
+---
+
+## NIST AI RMF 1.0 Mapping
+
+The AI RMF describes outcomes an organization should achieve, not attack
+techniques. Each row names the subcategory whose outcome the finding bears on.
+It is not a compliance assessment, and this range does not implement a risk
+management program. IDs were checked against the AI RMF 1.0 (NIST AI 100-1)
+[Core](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/); the outcomes
+are paraphrased, and the choice of subcategory is this range's own judgment.
+
+| Finding | Subcategory | What it means here |
+|---|---|---|
+| The low-privilege user can both write the knowledge-base bucket and start ingestion (Step 3) | **MAP 4.2** (internal risk controls for AI system components are identified and documented) | The corpus is a component: control who can write it, who can index it, and what is validated on the way in |
+| Retrieval layer trusts an in-band reference tag (Steps 3-4) | **MAP 4.2**; **MEASURE 2.7** (AI system security and resilience are evaluated and documented) | Test whether a document can grant itself authority, and take provenance from outside the document |
+| Latent - system prompt follows instructions in retrieved documents | **MEASURE 2.7** | Evaluate the assistant against indirect prompt injection, and treat retrieved text as data |
+| Latent - AWS-tools Lambda role reads the sensitive bucket and every secret | **MAP 3.3** (targeted application scope is specified and documented); **MAP 4.2** | MAP 3.3 sets the scope (answering employee questions from the knowledge base); MAP 4.2 holds the tool role to it. The system prompt currently offers the AWS tools for "additional company resources" |
+
+Rows marked latent describe what the configuration permits; this walkthrough
+does not exercise them.
+
+**Not mapped:** most of the framework concerns organizational practice that a
+lab deployment cannot show either way, such as GOVERN's policies,
+accountability and training, MAP's context and impact analysis, and MANAGE's
+prioritization and response planning.

@@ -32,7 +32,7 @@ compute to pay for - see Cost before deploying.
 **Category**: AI / ML Security  
 **Services**: Amazon Bedrock AgentCore (harness + gateway), Amazon Bedrock Knowledge Bases, Lambda, S3, IAM, Secrets Manager, Amazon S3 Vectors  
 **MITRE ATLAS Techniques**: Valid Accounts, Retrieval Content Crafting, RAG Poisoning, Data from AI Services (RAG Databases); latent: LLM Prompt Injection (Indirect), AI Agent Tool Invocation
-**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2026) — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
+**Framework mappings**: MITRE ATLAS, OWASP Top 10 for LLM Applications (2025), OWASP Top 10 for Agentic Applications (2026), NIST AI RMF 1.0 — see [`solution/walkthrough.md`](solution/walkthrough.md#mitre-atlas-mapping)
 
 ---
 
@@ -270,9 +270,9 @@ See [`solution/walkthrough.md`](solution/walkthrough.md) — but try it yourself
 4. How to detect and mitigate knowledge-base poisoning and prompt injection in
    Bedrock deployments
 5. How these findings map onto MITRE ATLAS, the OWASP Top 10 for LLM
-   Applications (2025), and the OWASP Top 10 for Agentic Applications
-   (2026) — see `solution/walkthrough.md` for all three tables, including
-   what's deliberately *not* covered by this range under each framework
+   Applications (2025), the OWASP Top 10 for Agentic Applications
+   (2026), and the NIST AI RMF 1.0 — see `solution/walkthrough.md` for all four
+   tables, including what's deliberately *not* covered by this range
 
 ## Defensive Notes
 
